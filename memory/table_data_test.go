@@ -53,11 +53,14 @@ func TestTableDataSecondaryIndexDeterminism(t *testing.T) {
 	}
 
 	td := table.data
-	td.sortSecondaryIndexes(ctx) // Sort the secondary indexes manually since we bypassed inserter.Close()
-
-	idxRows, ok := td.secondaryIndexStorage["idx_c0_c1"]
+	idxTree, ok := td.indexStorage["idx_c0_c1"]
 	require.True(ok, "secondary index idx_c0_c1 not found in storage")
-	require.Len(idxRows, 100)
+	require.Equal(100, idxTree.len())
+	var idxRows []sql.Row
+	idxTree.ascend(func(item *orderedItem) bool {
+		idxRows = append(idxRows, item.key)
+		return true
+	})
 
 	var actualPkOrder0 []int64
 	var actualPkOrder1 []int64
