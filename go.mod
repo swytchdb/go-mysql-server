@@ -10,6 +10,7 @@ require (
 	github.com/dolthub/vitess v0.0.0-20261222010247-eab89c3d1bb0
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/gocraft/dbr/v2 v2.7.2
+	github.com/google/btree v1.1.2
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru v0.5.4
 	github.com/lestrrat-go/strftime v1.2.0

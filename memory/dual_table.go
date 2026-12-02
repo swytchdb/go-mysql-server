@@ -31,10 +31,11 @@ func NewDualTable(ctx *sql.Context) *Table {
 	tbl := NewTable(ctx, nil, DualTableName, DualTableSchema, nil)
 	tbl.ignoreSessionData = true
 	part := []byte{0}
-	tbl.data.partitions = map[string][]sql.Row{
-		string(part): {{"x"}},
-	}
 	tbl.data.partitionKeys = [][]byte{part}
+	tbl.data.initStorage()
+	if err := tbl.data.insertStoredRow(newStoredRow(sql.Row{"x"}, 0)); err != nil {
+		panic(err)
+	}
 
 	return tbl
 }
