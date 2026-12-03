@@ -42,6 +42,15 @@ func TestSQLErrorCast(t *testing.T) {
 		{err: ErrInTrigger.Wrap(fmt.Errorf("generic error"), "trg"), code: mysql.ERUnknownError},
 		{err: ErrRegexpTimeOut.New(), code: mysql.ERRegexpTimeOut, sqlState: mysql.SSUnknownSQLState},
 		{err: ErrRegexpStackOverflow.New(), code: mysql.ERRegexpStackOverflow, sqlState: mysql.SSUnknownSQLState},
+		{ErrColumnNotFound.New("c"), mysql.ERBadFieldError, ""},
+		{ErrTableColumnNotFound.New("t", "c"), mysql.ERBadFieldError, ""},
+		{ErrTableAlreadyExists.New("t"), mysql.ERTableExists, ""},
+		{ErrDuplicateColumn.New("c"), mysql.ERDupFieldName, ""},
+		{ErrInsertIntoMismatchValueCount.New(), mysql.ERWrongValueCountOnRow, ""},
+		{ErrFunctionNotFound.New("f"), mysql.ERSPDoesNotExist, ""},
+		{ErrUnknownSystemVariable.New("v"), mysql.ERUnknownSystemVariable, ""},
+		{ErrInvalidSystemVariableValue.New("v", "x"), mysql.ERWrongValueForVar, ""},
+		{ErrSyntaxError.New("syntax error at position 6 near 'selec'"), mysql.ERParseError, mysql.SSClientError},
 	}
 
 	for _, test := range tests {
