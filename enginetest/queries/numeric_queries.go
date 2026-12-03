@@ -63,6 +63,59 @@ var NumericScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "CAST and CONVERT to DECIMAL without a precision are DECIMAL(10,0), and clamp out-of-range values",
+		SetUpScript: []string{
+			"create table t (id int primary key, d double);",
+			"insert into t values (1, 2.5), (2, -2.5), (3, 1.4999), (4, 123456789012.5);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT CAST(2.5 AS DECIMAL), CAST(-2.5 AS DECIMAL), CAST(1.4999 AS DECIMAL)",
+				Expected: []sql.Row{{"3", "-3", "1"}},
+			},
+			{
+				Query:    "SELECT CAST('3.75' AS DECIMAL), CONVERT('3.75', DECIMAL), CONVERT(-7.5, DECIMAL)",
+				Expected: []sql.Row{{"4", "4", "-8"}},
+			},
+			{
+				Query:    "SELECT CAST(2.5 AS DECIMAL(0)), CAST(2.5 AS DECIMAL(10)), CAST(3.75 AS DECIMAL(5,2))",
+				Expected: []sql.Row{{"3", "3", "3.75"}},
+			},
+			{
+				Query:    "SELECT CAST(1/3 AS DECIMAL) * 3, CAST(2.5 AS DECIMAL) + 0.25",
+				Expected: []sql.Row{{"0", "3.25"}},
+			},
+			{
+				Query:    "SELECT 3 = CAST(2.5 AS DECIMAL), 2.5 = CAST(2.5 AS DECIMAL)",
+				Expected: []sql.Row{{true, false}},
+			},
+			{
+				Query:                 "SELECT id, CAST(d AS DECIMAL) FROM t ORDER BY id",
+				Expected:              []sql.Row{{1, "3"}, {2, "-3"}, {3, "1"}, {4, "9999999999"}},
+				ExpectedWarning:       mysql.ERWarnDataOutOfRange,
+				ExpectedWarningsCount: 1,
+			},
+			{
+				Query:                 "SELECT CAST(12345678901 AS DECIMAL)",
+				Expected:              []sql.Row{{"9999999999"}},
+				ExpectedWarning:       mysql.ERWarnDataOutOfRange,
+				ExpectedWarningsCount: 1,
+			},
+			{
+				Query:                 "SELECT CAST(123456 AS DECIMAL(5)), CAST(-123456 AS DECIMAL(5)), CAST(9.99 AS DECIMAL(2,1))",
+				Expected:              []sql.Row{{"99999", "-99999", "9.9"}},
+				ExpectedWarning:       mysql.ERWarnDataOutOfRange,
+				ExpectedWarningsCount: 3,
+			},
+			{
+				Query:                 "SELECT CAST(-0.999 AS DECIMAL(2,2)), CAST(1e20 AS DECIMAL), CAST(-1e20 AS DECIMAL(4,1))",
+				Expected:              []sql.Row{{"-0.99", "9999999999", "-999.9"}},
+				ExpectedWarning:       mysql.ERWarnDataOutOfRange,
+				ExpectedWarningsCount: 3,
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/11906
 		Name:    "cast out-of-range bigint unsigned to signed",
 		Dialect: "mysql",
@@ -285,7 +338,7 @@ var NumericScriptTests = []ScriptTest{
 		},
 		Assertions: []ScriptTestAssertion{
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -293,7 +346,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('11981.5923291839784651', DECIMAL(40,16))",
 				Expected: []sql.Row{{2}},
 			},
 			{
@@ -301,7 +354,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('119815923291839784651.1198159232918398', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('119815923291839784651.1198159232918398', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -309,7 +362,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183978', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183978', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
@@ -317,7 +370,7 @@ var NumericScriptTests = []ScriptTest{
 				Expected: []sql.Row{{types.NewOkResult(1)}},
 			},
 			{
-				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183979', DECIMAL)",
+				Query:    "SELECT COUNT(*) FROM test WHERE number = CONVERT('1.1981592329183979', DECIMAL(40,16))",
 				Expected: []sql.Row{{1}},
 			},
 			{
