@@ -23,6 +23,87 @@ import (
 // SetOperationsScriptTests contains self-contained set operations script tests.
 var SetOperationsScriptTests = []ScriptTest{
 	{
+		Name: "set operations apply OFFSET after ORDER BY, and recursive CTEs apply OFFSET",
+		SetUpScript: []string{
+			"create table t (id int primary key)",
+			"insert into t values (1), (2), (3)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 2 OFFSET 1",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION ALL SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 2 OFFSET 1",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id DESC LIMIT 1, 1",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 5 OFFSET 2",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 18446744073709551615 OFFSET 1",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 0 OFFSET 1",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 2 OFFSET 5",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM t INTERSECT SELECT id FROM t WHERE id > 1 ORDER BY id DESC LIMIT 1 OFFSET 1",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT id FROM t EXCEPT SELECT id FROM t WHERE id = 2 ORDER BY id DESC LIMIT 1 OFFSET 1",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT * FROM (SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 2 OFFSET 1) s ORDER BY id",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 LIMIT 2 OFFSET 1",
+				Expected: []sql.Row{{3}, {1}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id > 1 UNION SELECT id FROM t WHERE id = 1 ORDER BY id LIMIT 2",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5 LIMIT 3 OFFSET 1) SELECT n FROM c",
+				Expected: []sql.Row{{2}, {3}, {4}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5 LIMIT 10 OFFSET 3) SELECT n FROM c",
+				Expected: []sql.Row{{4}, {5}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5 LIMIT 2) SELECT n FROM c",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION SELECT n + 1 FROM c WHERE n < 5 LIMIT 2 OFFSET 2) SELECT n FROM c",
+				Expected: []sql.Row{{3}, {4}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5 LIMIT 1, 2) SELECT n FROM c",
+				Expected: []sql.Row{{2}, {3}},
+			},
+			{
+				Query:    "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5 LIMIT 3 OFFSET 0) SELECT n FROM c",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/go-mysql-server/issues/3216
 		Name: "UNION ALL with BLOB columns",
 		SetUpScript: []string{
