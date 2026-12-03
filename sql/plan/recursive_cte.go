@@ -77,6 +77,15 @@ func NewRecursiveCte(initial, recursive sql.Node, name string, outputCols []stri
 	}
 }
 
+// WithOffset returns a copy of |r| whose rows skip the first |offset| rows, as with OFFSET. A nil |offset| skips none.
+func (r *RecursiveCte) WithOffset(offset sql.Expression) *RecursiveCte {
+	ret := *r
+	union := *r.union
+	union.Offset = offset
+	ret.union = &union
+	return &ret
+}
+
 // WithId implements sql.TableIdNode
 func (r *RecursiveCte) WithId(id sql.TableId) TableIdNode {
 	ret := *r

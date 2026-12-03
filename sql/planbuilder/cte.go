@@ -176,6 +176,7 @@ func (b *Builder) buildRecursiveCte(inScope *scope, union *ast.SetOp, name strin
 		distinct = false
 	}
 	limit := b.buildLimit(inScope, union.Limit)
+	offset := b.buildOffset(inScope, union.Limit)
 
 	orderByScope := b.analyzeOrderBy(cteScope, leftScope, union.OrderBy)
 	sortConditions := b.buildSortConditions(orderByScope, transform.SameTree)
@@ -185,7 +186,7 @@ func (b *Builder) buildRecursiveCte(inScope *scope, union *ast.SetOp, name strin
 
 	b.qFlags.Set(sql.QFlagRelSubquery)
 	cteScope.node = plan.NewSubqueryAlias(name, "",
-		plan.NewRecursiveCte(rInit, rightScope.node, name, columns, distinct, limit, sortConditions).
+		plan.NewRecursiveCte(rInit, rightScope.node, name, columns, distinct, limit, sortConditions).WithOffset(offset).
 			WithSchema(recSch).WithWorking(rTable).WithId(tableId).WithColumns(cols)).
 		WithColumnNames(columns).WithCorrelated(corr).WithVolatile(vol).WithScopeMapping(scopeMapping).
 		WithId(tableId).WithColumns(cols)
