@@ -177,19 +177,43 @@ func TestFilterExpression(t *testing.T) {
 	require.False(t, ordered)
 	require.Equal(t, "COUNT(x) FILTER (WHERE keep)", count.String())
 
-	groupConcat := NewFilter(NewGroupConcat("", nil, ",", []sql.Expression{filterTestValue()}, 1024), cond)
-	_, ordered = groupConcat.(sql.OrderedAggregation)
+	orderedAgg := NewFilter(&testOrderedAggregation{NewGroupConcat("", nil, ",", []sql.Expression{filterTestValue()}, 1024)}, cond)
+	_, ordered = orderedAgg.(sql.OrderedAggregation)
 	require.True(t, ordered)
 
-	withId := groupConcat.WithId(7).(*orderedFilter)
+	withId := orderedAgg.WithId(7).(*orderedFilter)
 	require.Equal(t, sql.ColumnId(7), withId.Id())
 	require.Equal(t, cond, withId.Condition())
 
-	children := groupConcat.Children()
+	children := orderedAgg.Children()
 	require.Len(t, children, 2)
-	rebuilt, err := groupConcat.WithChildren(ctx, children...)
+	rebuilt, err := orderedAgg.WithChildren(ctx, children...)
 	require.NoError(t, err)
-	require.Equal(t, groupConcat.String(), rebuilt.String())
+	require.Equal(t, orderedAgg.String(), rebuilt.String())
 	_, ordered = rebuilt.(sql.OrderedAggregation)
 	require.True(t, ordered)
+}
+
+// testOrderedAggregation is an aggregation that implements sql.OrderedAggregation, which no aggregation in this
+// package does.
+type testOrderedAggregation struct {
+	*GroupConcat
+}
+
+var _ sql.OrderedAggregation = (*testOrderedAggregation)(nil)
+
+func (a *testOrderedAggregation) OutputExpressions() []sql.Expression {
+	return a.GroupConcat.selectExprs
+}
+
+func (a *testOrderedAggregation) WithId(id sql.ColumnId) sql.IdExpression {
+	return &testOrderedAggregation{a.GroupConcat.WithId(id).(*GroupConcat)}
+}
+
+func (a *testOrderedAggregation) WithChildren(ctx *sql.Context, children ...sql.Expression) (sql.Expression, error) {
+	gc, err := a.GroupConcat.WithChildren(ctx, children...)
+	if err != nil {
+		return nil, err
+	}
+	return &testOrderedAggregation{gc.(*GroupConcat)}, nil
 }
