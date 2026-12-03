@@ -26,6 +26,67 @@ import (
 
 var JsonScripts = []ScriptTest{
 	{
+		Name: "ENUM and SET values are their labels in JSON",
+		SetUpScript: []string{
+			"create table t (id int primary key, e enum('G','PG-13','R'), s set('a','b','c'), y year, b bit(3));",
+			"insert into t values (1, 'PG-13', 'a,c', 2001, b'101'), (2, null, '', null, null);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select json_object('e', e, 's', s) from t order by id",
+				Expected: []sql.Row{{types.MustJSON(`{"e": "PG-13", "s": "a,c"}`)}, {types.MustJSON(`{"e": null, "s": ""}`)}},
+			},
+			{
+				Query:    "select json_array(e, s) from t order by id",
+				Expected: []sql.Row{{types.MustJSON(`["PG-13", "a,c"]`)}, {types.MustJSON(`[null, ""]`)}},
+			},
+			{
+				Query:    "select json_arrayagg(e) from t",
+				Expected: []sql.Row{{types.MustJSON(`["PG-13", null]`)}},
+			},
+			{
+				Query:    "select json_objectagg(id, s) from t",
+				Expected: []sql.Row{{types.MustJSON(`{"1": "a,c", "2": ""}`)}},
+			},
+			{
+				Query:    "select json_object('e', e) = json_object('e', 'PG-13') from t where id = 1",
+				Expected: []sql.Row{{true}},
+			},
+			{
+				Query:    "select json_extract(json_object('e', e), '$.e') from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`"PG-13"`)}},
+			},
+			{
+				Query:    "select cast(e as json) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`"PG-13"`)}},
+			},
+			{
+				Query:    "select json_object('x', json_object('e', e)) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`{"x": {"e": "PG-13"}}`)}},
+			},
+			{
+				Query:    "select json_insert('{}', '$.e', e, '$.s', s) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`{"e": "PG-13", "s": "a,c"}`)}},
+			},
+			{
+				Query:    "select json_array_append('[]', '$', e) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`["PG-13"]`)}},
+			},
+			{
+				Query:    "select cast(s as json) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`"a,c"`)}},
+			},
+			{
+				Query:    "select json_object('y', y) from t where id = 1",
+				Expected: []sql.Row{{types.MustJSON(`{"y": 2001}`)}},
+			},
+			{
+				Query:    "select json_arrayagg(e) over () from t order by id",
+				Expected: []sql.Row{{types.MustJSON(`["PG-13", null]`)}, {types.MustJSON(`["PG-13", null]`)}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/10050
 		Name: "TextStorage converts to JSON when using dolt wrapper",
 		SetUpScript: []string{
