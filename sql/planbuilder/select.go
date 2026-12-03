@@ -255,11 +255,12 @@ func (b *Builder) buildDistinct(inScope *scope, distinct bool, distinctOn ast.Ex
 
 func (b *Builder) currentDb() sql.Database {
 	if b.currentDatabase == nil {
-		if b.ctx.GetCurrentDatabase() == "" {
+		dbName := b.defaultDbName()
+		if dbName == "" {
 			err := sql.ErrNoDatabaseSelected.New()
 			b.handleErr(err)
 		}
-		database, err := b.cat.Database(b.ctx, b.ctx.GetCurrentDatabase())
+		database, err := b.cat.Database(b.ctx, dbName)
 		if err != nil {
 			b.handleErr(err)
 		}
@@ -274,7 +275,7 @@ func (b *Builder) currentDb() sql.Database {
 // tryCurrentDb is like currentDb, but returns nil instead of an error when the current database can't be resolved.
 func (b *Builder) tryCurrentDb() sql.Database {
 	if b.currentDatabase == nil {
-		database, err := b.cat.Database(b.ctx, b.ctx.GetCurrentDatabase())
+		database, err := b.cat.Database(b.ctx, b.defaultDbName())
 		if err != nil {
 			return nil
 		}
