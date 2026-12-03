@@ -39,6 +39,7 @@ var _ sql.WindowFunction = (*StdDevPopAgg)(nil)
 var _ sql.WindowFunction = (*VarSampAgg)(nil)
 
 var _ sql.WindowFunction = (*PercentRank)(nil)
+var _ sql.WindowFunction = (*CumeDist)(nil)
 var _ sql.WindowFunction = (*RowNumber)(nil)
 var _ sql.WindowFunction = (*Lag)(nil)
 var _ sql.WindowFunction = (*Lead)(nil)
@@ -1228,6 +1229,35 @@ func (a *PercentRank) Compute(ctx *sql.Context, interval sql.WindowInterval, buf
 		return float64(0), nil
 	}
 	return float64(rank.(uint64)-1) / float64(a.partitionEnd-a.partitionStart-1), nil
+}
+
+// CumeDist computes CUME_DIST(): the number of rows in the partition that precede the current row or are its peers,
+// divided by the number of rows in the partition.
+type CumeDist struct {
+	*rankBase
+}
+
+// NewCumeDist returns a CumeDist over a window ordered by |orderBy|.
+func NewCumeDist(orderBy []sql.Expression) *CumeDist {
+	return &CumeDist{
+		&rankBase{
+			partitionStart: -1,
+			partitionEnd:   -1,
+			pos:            -1,
+			orderBy:        orderBy,
+		},
+	}
+}
+
+// Compute returns the cumulative distribution of the current row. |interval| is the row's peer group, so the rows up to
+// its end precede the row or are its peers.
+// ex: [1, 2, 2, 2, 3, 3, 3, 4, 5, 5, 6] => every 3 returns float64(7) / float64(11).
+func (a *CumeDist) Compute(ctx *sql.Context, interval sql.WindowInterval, buf sql.WindowBuffer) (interface{}, error) {
+	rank, _ := a.rankBase.Compute(ctx, interval, buf)
+	if rank == nil {
+		return nil, nil
+	}
+	return float64(interval.End-a.partitionStart) / float64(a.partitionEnd-a.partitionStart), nil
 }
 
 type DenseRank struct {

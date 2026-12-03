@@ -26,6 +26,51 @@ import (
 // first_value, last_value, lead, lag, and the bitwise aggregate functions.
 var WindowFunctionsScriptTests = []ScriptTest{
 	{
+		Name: "cume_dist",
+		SetUpScript: []string{
+			"create table t (id int primary key, g int, v int);",
+			"insert into t values (1,1,10),(2,1,20),(3,1,20),(4,1,30),(5,2,5),(6,2,null),(7,2,5);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT id, CUME_DIST() OVER (PARTITION BY g ORDER BY v) FROM t ORDER BY id",
+				Expected: []sql.Row{{1, float64(0.25)}, {2, float64(0.75)}, {3, float64(0.75)}, {4, float64(1)}, {5, float64(1)}, {6, float64(0.3333333333333333)}, {7, float64(1)}},
+			},
+			{
+				Query:    "SELECT id, CUME_DIST() OVER (ORDER BY v DESC) FROM t ORDER BY id",
+				Expected: []sql.Row{{1, float64(0.5714285714285714)}, {2, float64(0.42857142857142855)}, {3, float64(0.42857142857142855)}, {4, float64(0.14285714285714285)}, {5, float64(0.8571428571428571)}, {6, float64(1)}, {7, float64(0.8571428571428571)}},
+			},
+			{
+				Query:    "SELECT id, CUME_DIST() OVER () FROM t ORDER BY id",
+				Expected: []sql.Row{{1, float64(1)}, {2, float64(1)}, {3, float64(1)}, {4, float64(1)}, {5, float64(1)}, {6, float64(1)}, {7, float64(1)}},
+			},
+			{
+				Query:    "SELECT id, CUME_DIST() OVER (PARTITION BY g) FROM t ORDER BY id",
+				Expected: []sql.Row{{1, float64(1)}, {2, float64(1)}, {3, float64(1)}, {4, float64(1)}, {5, float64(1)}, {6, float64(1)}, {7, float64(1)}},
+			},
+			{
+				Query:    "SELECT id, CUME_DIST() OVER w, PERCENT_RANK() OVER w, RANK() OVER w FROM t WINDOW w AS (ORDER BY v) ORDER BY id",
+				Expected: []sql.Row{{1, float64(0.5714285714285714), float64(0.5), uint64(4)}, {2, float64(0.8571428571428571), float64(0.6666666666666666), uint64(5)}, {3, float64(0.8571428571428571), float64(0.6666666666666666), uint64(5)}, {4, float64(1), float64(1), uint64(7)}, {5, float64(0.42857142857142855), float64(0.16666666666666666), uint64(2)}, {6, float64(0.14285714285714285), float64(0), uint64(1)}, {7, float64(0.42857142857142855), float64(0.16666666666666666), uint64(2)}},
+			},
+			{
+				Query:    "SELECT id, CUME_DIST() OVER (PARTITION BY g ORDER BY v, id) FROM t ORDER BY id",
+				Expected: []sql.Row{{1, float64(0.25)}, {2, float64(0.5)}, {3, float64(0.75)}, {4, float64(1)}, {5, float64(0.6666666666666666)}, {6, float64(0.3333333333333333)}, {7, float64(1)}},
+			},
+			{
+				Query:    "SELECT id FROM t ORDER BY CUME_DIST() OVER (ORDER BY v DESC), id",
+				Expected: []sql.Row{{4}, {2}, {3}, {1}, {5}, {7}, {6}},
+			},
+			{
+				Query:    "SELECT g, MAX(c) FROM (SELECT g, CUME_DIST() OVER (PARTITION BY g ORDER BY v) c FROM t) s GROUP BY g ORDER BY g",
+				Expected: []sql.Row{{1, float64(1)}, {2, float64(1)}},
+			},
+			{
+				Query:    "SELECT id, ROUND(CUME_DIST() OVER (ORDER BY id) * 100, 2) FROM t WHERE id > 4 ORDER BY id",
+				Expected: []sql.Row{{5, float64(33.33)}, {6, float64(66.67)}, {7, float64(100)}},
+			},
+		},
+	},
+	{
 		Name: "nondeterministic window expressions are evaluated independently",
 		SetUpScript: []string{
 			"CREATE TABLE nondeterministic_windows (id int primary key)",
