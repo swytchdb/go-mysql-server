@@ -16,8 +16,6 @@ package aggregation
 
 import (
 	"math"
-	"sort"
-	"strings"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/expression"
@@ -791,8 +789,9 @@ type GroupConcatAgg struct {
 	// hash map to deduplicate values
 	// TODO make this more efficient, ideally with sliding window and hashes
 	distinct map[string]struct{}
-	// original row order used for optional result sorting
-	rows []sql.Row
+	// the values of the partition, with their sort keys
+	values []groupConcatValueKey
+	sorter *sorters.RowSorter
 }
 
 func NewGroupConcatAgg(gc *GroupConcat) *GroupConcatAgg {
@@ -828,7 +827,8 @@ func (a *GroupConcatAgg) DefaultFramer() sql.WindowFramer {
 func (a *GroupConcatAgg) StartPartition(ctx *sql.Context, interval sql.WindowInterval, buf sql.WindowBuffer) error {
 	a.Dispose(ctx)
 	var err error
-	a.rows, a.distinct, err = a.filterToDistinct(ctx, buf[interval.Start:interval.End])
+	a.sorter = a.gc.newSorter(ctx)
+	a.values, a.distinct, err = a.filterToDistinct(ctx, buf[interval.Start:interval.End])
 	return err
 }
 
@@ -837,52 +837,11 @@ func (a *GroupConcatAgg) NewSlidingFrameInterval(added, dropped sql.WindowInterv
 }
 
 func (a *GroupConcatAgg) Compute(ctx *sql.Context, interval sql.WindowInterval, buf sql.WindowBuffer) (interface{}, error) {
-	rows := a.rows
-
-	if len(rows) == 0 {
-		return nil, nil
-	}
-
-	// Execute the order operation if it exists.
-	if a.gc.sortConditions != nil {
-		sorter := sorters.NewRowSorterWithRows(ctx, a.gc.sortConditions, rows)
-
-		sort.Stable(sorter)
-		err := sorter.GetError()
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	sb := strings.Builder{}
-	for i, row := range rows {
-		lastIdx := len(row) - 1
-		if i == 0 {
-			sb.WriteString(row[lastIdx].(string))
-		} else {
-			sb.WriteString(a.gc.separator)
-			sb.WriteString(row[lastIdx].(string))
-		}
-
-		// Don't allow the string to cross maxlen
-		if sb.Len() >= a.gc.maxLen {
-			break
-		}
-	}
-
-	ret := sb.String()
-
-	// There might be a couple of character differences even if we broke early in the loop
-	if len(ret) > a.gc.maxLen {
-		ret = ret[:a.gc.maxLen]
-	}
-
-	// Add this to handle any one off errors.
-	return ret, nil
+	return a.gc.concat(a.sorter, a.values)
 }
 
-func (a *GroupConcatAgg) filterToDistinct(ctx *sql.Context, buf sql.WindowBuffer) ([]sql.Row, map[string]struct{}, error) {
-	rows := make([]sql.Row, 0)
+func (a *GroupConcatAgg) filterToDistinct(ctx *sql.Context, buf sql.WindowBuffer) ([]groupConcatValueKey, map[string]struct{}, error) {
+	values := make([]groupConcatValueKey, 0)
 	distinct := make(map[string]struct{}, 0)
 	for _, row := range buf {
 		evalRow, retType, err := evalExprs(ctx, a.gc.selectExprs, row)
@@ -911,11 +870,13 @@ func (a *GroupConcatAgg) filterToDistinct(ctx *sql.Context, buf sql.WindowBuffer
 			}
 		}
 
-		// Append the current value to the end of the row. We want to preserve the row's original structure for
-		// for sort ordering in the final step.
-		rows = append(rows, append(row, nil, vs))
+		vk, err := valueKey(a.sorter, row, vs)
+		if err != nil {
+			return nil, nil, err
+		}
+		values = append(values, vk)
 	}
-	return rows, distinct, nil
+	return values, distinct, nil
 }
 
 type WindowedJSONArrayAgg struct {

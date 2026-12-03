@@ -198,6 +198,50 @@ var AggregationScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name:    "group_concat with correlated subqueries in its arguments and ORDER BY clause",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"create table a (id int primary key, n varchar(10));",
+			"create table b (id int primary key, a_id int, v varchar(10));",
+			"insert into a values (1, 'x'), (2, 'y');",
+			"insert into b values (1, 1, 'p'), (2, 1, 'q'), (3, 2, 'r');",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select a.id, group_concat(concat(b.v, (select count(*) from b b2 where b2.a_id = a.id)) order by b.v) from a left join b on b.a_id = a.id group by a.id order by a.id",
+				Expected: []sql.Row{{1, "p2,q2"}, {2, "r1"}},
+			},
+			{
+				Query:    "select a.id, group_concat((select count(*) from b b2 where b2.a_id = a.id) order by b.v) from a join b on b.a_id = a.id group by a.id order by a.id",
+				Expected: []sql.Row{{1, "2,2"}, {2, "1"}},
+			},
+			{
+				Query:    "select a.id, group_concat((select count(*) from b b2 where b2.a_id = a.id)) from a join b on b.a_id = a.id group by a.id order by a.id",
+				Expected: []sql.Row{{1, "2,2"}, {2, "1"}},
+			},
+			{
+				Query:    "select group_concat((select max(b2.v) from b b2 where b2.a_id = a.id) order by a.n) from a",
+				Expected: []sql.Row{{"q,r"}},
+			},
+			{
+				Query:    "select a.id, group_concat(b.v order by (select count(*) from b b2 where b2.v <= b.v) desc) from a join b on b.a_id = a.id group by a.id order by a.id",
+				Expected: []sql.Row{{1, "q,p"}, {2, "r"}},
+			},
+			{
+				Query:    "select a.id, group_concat(distinct (select max(b2.v) from b b2 where b2.a_id = a.id) order by (select min(b3.v) from b b3 where b3.id >= b.id) desc separator '|') from a join b on b.a_id = a.id group by a.id order by a.id",
+				Expected: []sql.Row{{1, "q"}, {2, "r"}},
+			},
+			{
+				Query:    "select group_concat(concat(a.n, (select count(*) from b b2 where b2.a_id = a.id)) order by a.id desc), count(*) over () from a",
+				Expected: []sql.Row{{"y1,x2", 1}},
+			},
+			{
+				Query:    "select a.id, group_concat(b.v order by b.id desc) from a left join b on b.a_id = a.id and b.v = 'zz' group by a.id order by a.id",
+				Expected: []sql.Row{{1, nil}, {2, nil}},
+			},
+		},
+	},
+	{
 		Name:    "Group Concat with Subquery in ORDER BY",
 		Dialect: "mysql",
 		SetUpScript: []string{
