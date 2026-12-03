@@ -25,6 +25,69 @@ import (
 
 var QueryPlanScriptTests = []ScriptTest{
 	{
+		Name: "correlated subquery joins from a lookup on an outer scope value",
+		SetUpScript: []string{
+			"create table category (id int primary key);",
+			"create table film (id int primary key, title varchar(10));",
+			"create table film_category (film_id int, category_id int, primary key (film_id, category_id), key (category_id));",
+			"insert into category with recursive s(n) as (select 1 union all select n+1 from s where n < 10) select n from s;",
+			"insert into film with recursive s(n) as (select 1 union all select n+1 from s where n < 100) select n, concat('f', n) from s;",
+			"insert into film_category with recursive s(n) as (select 1 union all select n+1 from s where n < 100) select n, n % 10 from s;",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query: "SELECT c.id, (SELECT GROUP_CONCAT(f.title ORDER BY f.title) FROM film f JOIN film_category fc ON fc.film_id = f.id WHERE fc.category_id = c.id) FROM category c WHERE c.id <= 3 ORDER BY c.id",
+				Expected: []sql.Row{
+					{1, "f1,f11,f21,f31,f41,f51,f61,f71,f81,f91"},
+					{2, "f12,f2,f22,f32,f42,f52,f62,f72,f82,f92"},
+					{3, "f13,f23,f3,f33,f43,f53,f63,f73,f83,f93"},
+				},
+				ExpectedPlan: "Project\n" +
+					" ├─ columns: [c.id:0!null, Subquery\n" +
+					" │   ├─ cacheable: false\n" +
+					" │   ├─ alias-string: select group_concat(f.title order by f.title asc) from film as f join film_category as fc on fc.film_id = f.id where fc.category_id = c.id\n" +
+					" │   └─ Project\n" +
+					" │       ├─ columns: [group_concat(f.title order by f.title asc separator ','):1->GROUP_CONCAT(f.title ORDER BY f.title):0]\n" +
+					" │       └─ GroupBy\n" +
+					" │           ├─ select: group_concat(f.title:4 order by f.title:4 ASC nullsFirst separator ',')\n" +
+					" │           ├─ group: \n" +
+					" │           └─ LookupJoin\n" +
+					" │               ├─ Filter\n" +
+					" │               │   ├─ Eq\n" +
+					" │               │   │   ├─ fc.category_id:2!null\n" +
+					" │               │   │   └─ c.id:0!null\n" +
+					" │               │   └─ TableAlias(fc)\n" +
+					" │               │       └─ IndexedTableAccess(film_category)\n" +
+					" │               │           ├─ index: [film_category.category_id]\n" +
+					" │               │           ├─ keys: [c.id:0!null]\n" +
+					" │               │           ├─ colSet: (4,5)\n" +
+					" │               │           ├─ tableId: 3\n" +
+					" │               │           └─ Table\n" +
+					" │               │               ├─ name: film_category\n" +
+					" │               │               └─ columns: [film_id category_id]\n" +
+					" │               └─ TableAlias(f)\n" +
+					" │                   └─ IndexedTableAccess(film)\n" +
+					" │                       ├─ index: [film.id]\n" +
+					" │                       ├─ keys: [fc.film_id:1!null]\n" +
+					" │                       ├─ colSet: (2,3)\n" +
+					" │                       ├─ tableId: 2\n" +
+					" │                       └─ Table\n" +
+					" │                           ├─ name: film\n" +
+					" │                           └─ columns: [id title]\n" +
+					" │  ->(SELECT GROUP_CONCAT(f.title ORDER BY f.title) FROM film f JOIN film_category fc ON fc.film_id = f.id WHERE fc.category_id = c.id):0]\n" +
+					" └─ TableAlias(c)\n" +
+					"     └─ IndexedTableAccess(category)\n" +
+					"         ├─ index: [category.id]\n" +
+					"         ├─ static: [{(NULL, 3]}]\n" +
+					"         ├─ colSet: (1)\n" +
+					"         ├─ tableId: 1\n" +
+					"         └─ Table\n" +
+					"             ├─ name: category\n" +
+					"             └─ columns: [id]\n",
+			},
+		},
+	},
+	{
 		Name: "test merge join optimization (removing sort node over indexed tables) does not break ordering",
 		SetUpScript: []string{
 			`create table t1 (i int primary key);`,
