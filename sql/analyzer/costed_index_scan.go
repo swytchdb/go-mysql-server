@@ -17,6 +17,7 @@ package analyzer
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -558,10 +559,110 @@ func addIndexScans(ctx *sql.Context, m *memo.Memo, catalog *Catalog) error {
 				}
 			}
 			m.MemoizeStaticIndexAccess(ctx, filter.Group(), aliasName, idx, ita, filters, stat)
+			return nil
 		}
 
-		return nil
+		return addOuterScopeLookup(ctx, m, catalog, filter, rt, aliasName, indexes)
 	})
+}
+
+// outerScopeLookupSelectivity is the fraction of a table that an index lookup on outer scope values is assumed to
+// return, when the lookup doesn't cover a unique index.
+const outerScopeLookupSelectivity = 0.1
+
+// addOuterScopeLookup memoizes an index lookup for a table in a subquery whose filter compares an index prefix with
+// values from an outer scope, as `fc.category_id = c.category_id` does in
+//
+//	SELECT (SELECT COUNT(*) FROM film f JOIN film_category fc ON f.film_id = fc.film_id
+//	        WHERE fc.category_id = c.category_id) FROM category c
+//
+// The subquery runs once for each outer row, and during that run the outer values are constants, so the lookup reads
+// only the matching rows. Without it, the join planner finds no index scan for the table and reads the whole table for
+// every outer row. applyIndexesFromOuterScope can't add the lookup afterwards, because the join plan already reads the
+// table through an index of its own choosing (for a merge join, a full scan).
+//
+// The filter stays above the lookup, so a join that replaces the table's access path with its own index scan still
+// returns the right rows.
+func addOuterScopeLookup(ctx *sql.Context, m *memo.Memo, cat sql.Catalog, filter *memo.Filter, rt sql.TableNode, aliasName string, indexes []*memo.Index) error {
+	outer := m.Scope().Correlated()
+	if outer.Empty() || len(indexes) == 0 {
+		return nil
+	}
+	tableId, ok := filter.Group().RelProps.OutputTables().Next(1)
+	if !ok {
+		return nil
+	}
+
+	// Lookup keys come from filters that compare this table's columns with outer scope columns. Other filters on this
+	// table can complete a key prefix, as in `a.x = outer.x AND a.y = 1` on an index over (x, y).
+	var outerFilters, tableFilters []sql.Expression
+	for _, f := range filter.Filters {
+		refsOuter, refsOther := false, false
+		transform.InspectExpr(ctx, f, func(ctx *sql.Context, e sql.Expression) bool {
+			switch e := e.(type) {
+			case *expression.GetField:
+				if outer.Contains(e.Id()) {
+					refsOuter = true
+				} else if e.TableId() != sql.TableId(tableId) {
+					refsOther = true
+				}
+			case *plan.Subquery, *expression.BindVar, *expression.ProcedureParam:
+				refsOther = true
+			case sql.NonDeterministicExpression:
+				if e.IsNonDeterministic() {
+					refsOther = true
+				}
+			}
+			return refsOther
+		})
+		switch {
+		case refsOther:
+		case refsOuter:
+			outerFilters = append(outerFilters, f)
+		default:
+			tableFilters = append(tableFilters, f)
+		}
+	}
+	if len(outerFilters) == 0 {
+		return nil
+	}
+
+	columnIdToIndexedExprMap := buildColumnIdToIndexedExprMap(ctx, cat, rt, indexes)
+	var best *memo.Index
+	var bestKeys []sql.Expression
+	var bestNullmask []bool
+	for _, idx := range indexes {
+		sqlIdx := idx.SqlIdx()
+		if sqlIdx.IsVector() || sqlIdx.IsFullText() || sqlIdx.IsSpatial() || !canUsePartialIndex(sqlIdx, filter.Filters) {
+			continue
+		}
+		keys, _, nullmask, matchesOuter := keyExprsForIndex(ctx, sql.TableId(tableId), idx.Cols(), outerFilters, tableFilters, columnIdToIndexedExprMap)
+		if !matchesOuter || len(keys) <= len(bestKeys) {
+			continue
+		}
+		best, bestKeys, bestNullmask = idx, keys, nullmask
+	}
+	if best == nil {
+		return nil
+	}
+
+	ita, err := plan.NewIndexedAccessForTableNode(ctx, rt, plan.NewLookupBuilder(ctx, best.SqlIdx(), bestKeys, bestNullmask))
+	if err != nil {
+		return err
+	}
+
+	table := rt.UnderlyingTable()
+	rowCnt, err := m.StatsProvider().RowCount(ctx, sql.TableSchemaName(table), rt.Database().Name(), table)
+	if err != nil {
+		return err
+	}
+	estimate := uint64(math.Max(1, float64(rowCnt)*outerScopeLookupSelectivity))
+	if best.SqlIdx().IsUnique() && len(bestKeys) == len(best.Cols()) && !slices.Contains(bestNullmask, true) {
+		estimate = 1
+	}
+
+	m.MemoizeStaticIndexAccess(ctx, filter.Group(), aliasName, best, ita, filter.Filters, &stats.Statistic{RowCnt: estimate, DistinctCnt: estimate})
+	return nil
 }
 
 // preciseIndexAccess returns whether an indexed access into a table is a
