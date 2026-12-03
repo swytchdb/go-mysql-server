@@ -1056,6 +1056,43 @@ var InsertScripts = []ScriptTest{
 		},
 	},
 	{
+		Name: "composite primary keys whose values concatenate to the same text",
+		SetUpScript: []string{
+			"CREATE TABLE t (a INT, b INT, PRIMARY KEY (a, b));",
+			"CREATE TABLE s (x VARCHAR(10), y VARCHAR(10), v INT, PRIMARY KEY (x, y));",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "INSERT INTO t VALUES (39, 71), (397, 1);",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT * FROM t ORDER BY a, b;",
+				Expected: []sql.Row{{39, 71}, {397, 1}},
+			},
+			{
+				Query:    "DELETE FROM t WHERE (a, b) IN ((39, 71), (397, 1));",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "SELECT COUNT(*) FROM t;",
+				Expected: []sql.Row{{0}},
+			},
+			{
+				Query:    "INSERT INTO s VALUES ('a', 'bc', 1), ('ab', 'c', 2);",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "UPDATE s SET v = v + 10 WHERE (x, y) IN (('a', 'bc'), ('ab', 'c'));",
+				Expected: []sql.Row{{NewUpdateResult(2, 2)}},
+			},
+			{
+				Query:    "SELECT * FROM s ORDER BY x, y;",
+				Expected: []sql.Row{{"a", "bc", 11}, {"ab", "c", 12}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/11918
 		Name:    "insert strings with dangling exponent into integer columns",
 		Dialect: "mysql",
