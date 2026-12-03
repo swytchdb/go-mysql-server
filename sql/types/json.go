@@ -86,6 +86,26 @@ func convertJSONValue(v interface{}) (interface{}, sql.ConvertInRange, error) {
 	return JSONDocument{Val: val}, sql.InRange, nil
 }
 
+// JSONScalar returns |val|, a value of type |typ|, as the value it has in JSON. ENUM and SET values are stored as
+// numbers, but their JSON values are their labels, as strings; other values are returned unchanged.
+func JSONScalar(ctx context.Context, typ sql.Type, val interface{}) (interface{}, error) {
+	if val == nil {
+		return nil, nil
+	}
+	switch typ := typ.(type) {
+	case sql.EnumType:
+		if idx, ok := val.(uint16); ok {
+			label, _ := typ.At(int(idx))
+			return label, nil
+		}
+	case sql.SetType:
+		if bits, ok := val.(uint64); ok {
+			return typ.BitsToString(bits)
+		}
+	}
+	return val, nil
+}
+
 // Convert implements Type interface.
 func (t JsonType) Convert(c context.Context, v interface{}) (interface{}, sql.ConvertInRange, error) {
 	switch v := v.(type) {

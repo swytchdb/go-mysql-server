@@ -114,11 +114,13 @@ func (j *JSONArray) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 		switch v := val.(type) {
 		case sql.JSONWrapper:
 			val, err = v.ToInterface(ctx)
-			if err != nil {
-				return nil, err
-			}
 		case []byte:
 			val = string(v)
+		default:
+			val, err = types.JSONScalar(ctx, vs.Type(ctx), val)
+		}
+		if err != nil {
+			return nil, err
 		}
 
 		resultArray[i] = val

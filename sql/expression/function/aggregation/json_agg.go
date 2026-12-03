@@ -168,9 +168,11 @@ func (j *jsonObjectBuffer) Update(ctx *sql.Context, row sql.Row) error {
 	}
 	if js, ok := val.(sql.JSONWrapper); ok {
 		val, err = js.ToInterface(ctx)
-		if err != nil {
-			return err
-		}
+	} else {
+		val, err = types.JSONScalar(ctx, j.joa.value.Type(ctx), val)
+	}
+	if err != nil {
+		return err
 	}
 
 	// Update the map.
