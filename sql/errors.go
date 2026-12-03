@@ -1152,7 +1152,11 @@ func CastSQLError(err error) *mysql.SQLError {
 
 	for _, mySQLErr := range mySQLErrors {
 		if mySQLErr.Kind.Is(err) {
-			return mysql.NewSQLError(mySQLErr.Code, mySQLErr.SQLState, "%s", err.Error())
+			state := mySQLErr.SQLState
+			if state == "" {
+				state = SQLStateForCode(mySQLErr.Code)
+			}
+			return mysql.NewSQLError(mySQLErr.Code, state, "%s", err.Error())
 		}
 	}
 
@@ -1228,7 +1232,20 @@ func CastSQLError(err error) *mysql.SQLError {
 		code = mysql.ERUnknownError
 	}
 
+	if sqlState == "" {
+		sqlState = SQLStateForCode(code)
+	}
 	return mysql.NewSQLError(code, sqlState, "%s", err.Error())
+}
+
+// SQLStateForCode returns the SQLSTATE that MySQL sends with the error number |code|: for example, 23000 (integrity
+// constraint violation) for ER_DUP_ENTRY and 42S02 (base table or view not found) for ER_NO_SUCH_TABLE. Error numbers
+// that MySQL sends with HY000 (general error), and numbers that MySQL doesn't define, give HY000.
+func SQLStateForCode(code int) string {
+	if state, ok := mysqlSQLStates[code]; ok {
+		return state
+	}
+	return mysql.SSUnknownSQLState
 }
 
 // mySQLErrors contain MySQL-specific [sql.SQLError] with their other metadata.
