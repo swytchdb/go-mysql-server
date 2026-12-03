@@ -4588,6 +4588,60 @@ func TestNoDatabaseSelected(t *testing.T, harness Harness) {
 	require.NoError(t, err)
 }
 
+// TestViewsWithoutCurrentDatabase checks that the unqualified names in a view resolve in the view's database when the
+// session has no current database, or a different one.
+func TestViewsWithoutCurrentDatabase(t *testing.T, harness Harness) {
+	harness.Setup(setup.MydbData)
+	e := MustNewEngine(t, harness)
+	defer e.Close()
+	ctx := NewContext(harness)
+	for _, q := range []string{
+		"create table vt (x int primary key)",
+		"insert into vt values (1), (2)",
+		"create view v as select x from vt",
+		"create view v_join as select count(*) as c from vt join (select x from vt) s using (x)",
+		"create view v_subquery as select (select max(x) from vt) as m",
+		"create view v_view as select x from v",
+		"create database other",
+		"create table other.vt (x int primary key)",
+		"insert into other.vt values (100)",
+	} {
+		RunQueryWithContext(t, e, harness, ctx, q)
+	}
+
+	tests := []queries.QueryTest{
+		{
+			Query:    "select x from mydb.v order by x",
+			Expected: []sql.Row{{1}, {2}},
+		},
+		{
+			Query:    "select c from mydb.v_join",
+			Expected: []sql.Row{{2}},
+		},
+		{
+			Query:    "select m from mydb.v_subquery",
+			Expected: []sql.Row{{2}},
+		},
+		{
+			Query:    "select x from mydb.v_view order by x",
+			Expected: []sql.Row{{1}, {2}},
+		},
+		{
+			Query:    "select table_name from information_schema.views where table_schema = 'mydb' order by table_name",
+			Expected: []sql.Row{{"v"}, {"v_join"}, {"v_subquery"}, {"v_view"}},
+		},
+	}
+	for _, db := range []string{"", "other"} {
+		t.Run(fmt.Sprintf("current database %q", db), func(t *testing.T) {
+			ctx := NewContext(harness)
+			ctx.SetCurrentDatabase(db)
+			for _, tt := range tests {
+				TestQueryWithContext(t, ctx, e, harness, tt.Query, tt.Expected, nil, nil, nil)
+			}
+		})
+	}
+}
+
 func TestSessionSelectLimit(t *testing.T, harness Harness) {
 	q := []queries.QueryTest{
 		{
