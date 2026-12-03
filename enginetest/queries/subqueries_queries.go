@@ -69,6 +69,79 @@ FROM ((SELECT 0 AS val0) AS q0
 		},
 	},
 	{
+		Name: "IN and NOT IN with a single parenthesized subquery compare against each of its rows",
+		SetUpScript: []string{
+			"create table t (id int primary key, v int);",
+			"insert into t values (1, 10), (2, 20), (3, null);",
+			"create table u (id int primary key, tid int);",
+			"insert into u values (1, 1), (2, 2), (3, 2);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT 1 IN ((SELECT 1 UNION SELECT 2)), 3 IN ((SELECT 1 UNION SELECT 2))",
+				Expected: []sql.Row{{true, false}},
+			},
+			{
+				Query:    "SELECT 1 IN (((SELECT 1 UNION SELECT 2)))",
+				Expected: []sql.Row{{true}},
+			},
+			{
+				Query:    "SELECT 1 NOT IN ((SELECT 1 UNION SELECT 2)), 3 NOT IN ((SELECT 1 UNION SELECT 2))",
+				Expected: []sql.Row{{false, true}},
+			},
+			{
+				Query:    "SELECT (1, 2) IN ((SELECT 1, 2 UNION SELECT 3, 4))",
+				Expected: []sql.Row{{true}},
+			},
+			{
+				// With more than one element, each subquery is a scalar value in the list.
+				Query:    "SELECT 2 IN ((SELECT 1), (SELECT 2)), 2 IN ((SELECT 2), 5)",
+				Expected: []sql.Row{{true, true}},
+			},
+			{
+				Query:       "SELECT 2 IN ((SELECT 1 UNION SELECT 2), 5)",
+				ExpectedErr: sql.ErrExpectedSingleRow,
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id IN ((SELECT tid FROM u)) ORDER BY id",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id NOT IN ((SELECT tid FROM u)) ORDER BY id",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE v NOT IN ((SELECT v FROM t WHERE id > 1)) ORDER BY id",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id, id IN ((SELECT tid FROM u)) FROM t ORDER BY id",
+				Expected: []sql.Row{{1, true}, {2, true}, {3, false}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id IN ((SELECT u.tid FROM u WHERE u.id = t.id + 1)) ORDER BY id",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				// An empty subquery: NOT IN is true for every row.
+				Query:    "SELECT id FROM t WHERE id NOT IN ((SELECT tid FROM u WHERE tid > 5)) ORDER BY id",
+				Expected: []sql.Row{{1}, {2}, {3}},
+			},
+			{
+				Query:    "UPDATE u SET tid = 9 WHERE tid IN ((SELECT id FROM t WHERE id > 1))",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 2, Info: plan.UpdateInfo{Matched: 2, Updated: 2}}}},
+			},
+			{
+				Query:    "DELETE FROM t WHERE id NOT IN ((SELECT tid FROM u WHERE tid > 9))",
+				Expected: []sql.Row{{types.NewOkResult(3)}},
+			},
+			{
+				Query:    "SELECT count(*) FROM t",
+				Expected: []sql.Row{{0}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/11552
 		Name: "lateral derived table with a filter on the outer row",
 		SetUpScript: []string{
