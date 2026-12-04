@@ -635,11 +635,13 @@ func (pke *pkTableEditAccumulator) pkColumnIndexes() []int {
 	return pke.tableData.schema.PkOrdinals
 }
 
-// getRowKey returns a sql.Row of the primary partitionKeys a row in relation with the initialized tableData.
+// getRowKey returns a string that identifies the primary key of |r|. Each key value is prefixed with the length of its
+// text, so composite keys whose values concatenate to the same text, such as (39, 71) and (397, 1), get different keys.
 func (pke *pkTableEditAccumulator) getRowKey(r sql.Row) string {
 	var rowKey strings.Builder
 	for _, i := range pke.tableData.schema.PkOrdinals {
-		rowKey.WriteString(fmt.Sprintf("%v", r[i]))
+		v := fmt.Sprintf("%v", r[i])
+		fmt.Fprintf(&rowKey, "%d:%s", len(v), v)
 	}
 	return rowKey.String()
 }
