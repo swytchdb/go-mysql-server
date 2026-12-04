@@ -150,7 +150,10 @@ func (b *BaseBuilder) buildDeleteFrom(ctx *sql.Context, n *plan.DeleteFrom, row 
 			return nil, err
 		}
 		deleter := deletable.Deleter(ctx)
-		schemaPositionDeleters = append(schemaPositionDeleters, schemaPositionDeleter{deleter: deleter})
+		schemaPositionDeleters = append(schemaPositionDeleters, schemaPositionDeleter{
+			deleter: deleter,
+			keyless: sql.IsKeyless(deletable.Schema(ctx)),
+		})
 		spd := &schemaPositionDeleters[len(schemaPositionDeleters)-1]
 
 		// By default the sourceName in the schema is the table name, but if there is a
@@ -170,7 +173,7 @@ func (b *BaseBuilder) buildDeleteFrom(ctx *sql.Context, n *plan.DeleteFrom, row 
 		}
 		spd.schemaStart, spd.schemaEnd = int(start), int(end)
 	}
-	return newDeleteIter(iter, schema, schemaPositionDeleters, n.Returning, n.Schema(ctx)), nil
+	return newDeleteIter(iter, schema, schemaPositionDeleters, n.Returning, n.Schema(ctx), n.HasExplicitTargets()), nil
 }
 
 func (b *BaseBuilder) buildForeignKeyHandler(ctx *sql.Context, n *plan.ForeignKeyHandler, row sql.Row) (sql.RowIter, error) {
