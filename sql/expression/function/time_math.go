@@ -256,7 +256,7 @@ func (d *DateAdd) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 	}
 
 	// return appropriate type
-	res := types.ValidateTime(delta.Add(datetime))
+	res := types.ValidateDateArithmetic(ctx, delta.Add(datetime))
 	if res == nil {
 		return nil, nil
 	}
@@ -410,7 +410,7 @@ func (d *DateSub) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 	}
 
 	// return appropriate type
-	res := types.ValidateTime(delta.Sub(datetime))
+	res := types.ValidateDateArithmetic(ctx, delta.Sub(datetime))
 	if res == nil {
 		return nil, nil
 	}

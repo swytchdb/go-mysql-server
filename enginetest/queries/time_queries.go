@@ -224,6 +224,96 @@ var TimeQueryTests = []ScriptTest{
 // TemporalScriptTests contains self-contained temporal script tests.
 var TemporalScriptTests = []ScriptTest{
 	{
+		// MySQL returns NULL, with warning 1441, when adding an interval to a date gives a result before 0000-01-01 or
+		// after 9999-12-31 23:59:59.999999.
+		Dialect: "mysql",
+		Name:    "date arithmetic out of range",
+		SetUpScript: []string{
+			"CREATE TABLE dates (id INT PRIMARY KEY, d DATE);",
+			"INSERT INTO dates VALUES (1, '2000-02-10'), (2, '0001-03-01'), (3, NULL);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:                           "SELECT DATE '2000-02-10' - INTERVAL 24002 MONTH;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:    "SELECT DATE '2000-02-10' - INTERVAL 24001 MONTH;",
+				Expected: []sql.Row{{time.Date(0, time.January, 10, 0, 0, 0, 0, time.UTC)}},
+			},
+			{
+				Query:                           "SELECT DATE '0000-01-31' - INTERVAL 1 MONTH;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:    "SELECT DATE '0001-01-01' - INTERVAL 1 YEAR;",
+				Expected: []sql.Row{{time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)}},
+			},
+			{
+				Query:                           "SELECT DATE '0001-01-01' - INTERVAL 2 YEAR;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:    "SELECT DATE '2000-02-10' - INTERVAL 1999 YEAR;",
+				Expected: []sql.Row{{time.Date(1, time.February, 10, 0, 0, 0, 0, time.UTC)}},
+			},
+			{
+				Query:                           "SELECT DATE '0001-01-01' - INTERVAL 400 DAY;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:                           "SELECT DATE_SUB('2000-02-10', INTERVAL 2001 YEAR);",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:                           "SELECT DATE_ADD('0001-01-01', INTERVAL -2 YEAR);",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:                           "SELECT DATE '9999-12-31' + INTERVAL 1 DAY;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query:                           "SELECT TIMESTAMP '9999-12-31 23:59:59' + INTERVAL 1 SECOND;",
+				Expected:                        []sql.Row{{nil}},
+				ExpectedWarning:                 sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount:           1,
+				ExpectedWarningMessageSubstring: "Datetime function: datetime field overflow",
+			},
+			{
+				Query: "SELECT id, d - INTERVAL 24 MONTH FROM dates ORDER BY id;",
+				Expected: []sql.Row{
+					{1, time.Date(1998, time.February, 10, 0, 0, 0, 0, time.UTC)},
+					{2, nil},
+					{3, nil},
+				},
+				ExpectedWarning:       sql.ERDatetimeFunctionOverflow,
+				ExpectedWarningsCount: 1,
+			},
+		},
+	},
+	{
 		Dialect: "mysql",
 		Name:    "greatest and least with temporal and string arguments",
 		SetUpScript: []string{
