@@ -562,6 +562,10 @@ var (
 	// ErrInvalidArgument is returned when an argument to a function is invalid.
 	ErrInvalidArgument = errors.NewKind("Invalid argument to %s")
 
+	// ErrIncorrectArguments is MySQL's error for invalid arguments to some functions, such as a non-positive N in
+	// NTH_VALUE.
+	ErrIncorrectArguments = newMySQLKind("Incorrect arguments to %s", mysql.ERWrongArguments, "HY000")
+
 	// ErrInvalidArgumentType is thrown when a function receives invalid argument types
 	ErrInvalidArgumentType = errors.NewKind("function '%s' received invalid argument types")
 

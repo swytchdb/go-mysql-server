@@ -692,6 +692,82 @@ func (a *FirstAgg) Compute(ctx *sql.Context, interval sql.WindowInterval, buffer
 	return v, nil
 }
 
+// NthAgg is the window function for NTH_VALUE: the value of expr at the Nth row of the frame, or NULL if the frame
+// has fewer than N rows.
+type NthAgg struct {
+	expr   sql.Expression
+	framer sql.WindowFramer
+	n      int
+	values map[int]interface{}
+}
+
+// NewNthAgg returns an NthAgg for the Nth row, counting from 1.
+func NewNthAgg(e sql.Expression, n int) *NthAgg {
+	return &NthAgg{expr: e, n: n}
+}
+
+// WithWindow uses the window's frame if it has one. Otherwise, as in MySQL, the frame runs from the start of the
+// partition to the current row's last peer if there's an ORDER BY, and is the whole partition if there isn't.
+func (a *NthAgg) WithWindow(ctx *sql.Context, w *sql.WindowDefinition) (sql.WindowFunction, error) {
+	na := *a
+	if w == nil {
+		return &na, nil
+	}
+	if w.Frame != nil {
+		framer, err := w.Frame.NewFramer(w)
+		if err != nil {
+			return nil, err
+		}
+		na.framer = framer
+	} else if len(w.OrderBy) > 0 {
+		na.framer = NewUnboundedPrecedingToPeerGroupFramer(w.OrderBy.ToExpressions())
+	} else {
+		na.framer = NewPartitionFramer()
+	}
+	return &na, nil
+}
+
+func (a *NthAgg) Dispose(ctx *sql.Context) {
+	expression.Dispose(ctx, a.expr)
+}
+
+// DefaultFramer returns the framer chosen by WithWindow, or the whole partition.
+func (a *NthAgg) DefaultFramer() sql.WindowFramer {
+	if a.framer != nil {
+		return a.framer
+	}
+	return NewPartitionFramer()
+}
+
+func (a *NthAgg) StartPartition(ctx *sql.Context, interval sql.WindowInterval, buffer sql.WindowBuffer) error {
+	a.Dispose(ctx)
+	clear(a.values)
+	return nil
+}
+
+func (a *NthAgg) NewSlidingFrameInterval(added, dropped sql.WindowInterval) {
+	panic("sliding window interface not implemented yet")
+}
+
+func (a *NthAgg) Compute(ctx *sql.Context, interval sql.WindowInterval, buffer sql.WindowBuffer) (interface{}, error) {
+	rowIdx, ok := interval.Nth(a.n - 1)
+	if !ok {
+		return nil, nil
+	}
+	if v, ok := a.values[rowIdx]; ok {
+		return v, nil
+	}
+	v, err := a.expr.Eval(ctx, buffer[rowIdx])
+	if err != nil {
+		return nil, err
+	}
+	if a.values == nil {
+		a.values = make(map[int]interface{})
+	}
+	a.values[rowIdx] = v
+	return v, nil
+}
+
 type CountAgg struct {
 	baseWindowFunction
 	prefixSum []float64

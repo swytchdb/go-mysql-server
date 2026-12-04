@@ -71,6 +71,75 @@ var WindowFunctionsScriptTests = []ScriptTest{
 		},
 	},
 	{
+		Name: "nth_value",
+		SetUpScript: []string{
+			"CREATE TABLE nth (id INT PRIMARY KEY, g VARCHAR(5), v INT)",
+			"INSERT INTO nth VALUES (1, 'a', 10), (2, 'a', 20), (3, 'a', 20), (4, 'b', NULL), (5, 'b', 50), (6, 'c', 60)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT id, NTH_VALUE(v, 2) OVER (ORDER BY id) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, nil}, {2, 20}, {3, 20}, {4, 20}, {5, 20}, {6, 20}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(v, 2) OVER () FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, 20}, {2, 20}, {3, 20}, {4, 20}, {5, 20}, {6, 20}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(id, 3) OVER (ORDER BY v) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, nil}, {2, 2}, {3, 2}, {4, nil}, {5, 2}, {6, 2}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(g, 2) OVER (PARTITION BY g ORDER BY id) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, nil}, {2, "a"}, {3, "a"}, {4, nil}, {5, "b"}, {6, nil}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(v, 3) OVER (PARTITION BY g ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, 20}, {2, 20}, {3, 20}, {4, nil}, {5, nil}, {6, nil}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(v, 2) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, 20}, {2, 20}, {3, 20}, {4, nil}, {5, 50}, {6, 60}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(id, 2) OVER (ORDER BY v RANGE BETWEEN 10 PRECEDING AND CURRENT ROW) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, nil}, {2, 2}, {3, 2}, {4, nil}, {5, nil}, {6, 6}},
+			},
+			{
+				Query:    "SELECT id, NTH_VALUE(v, 6) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), NTH_VALUE(v, 7) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM nth ORDER BY id",
+				Expected: []sql.Row{{1, 60, nil}, {2, 60, nil}, {3, 60, nil}, {4, 60, nil}, {5, 60, nil}, {6, 60, nil}},
+			},
+			{
+				Query:    "SELECT g, NTH_VALUE(MAX(v), 2) OVER (ORDER BY g) FROM nth GROUP BY g ORDER BY g",
+				Expected: []sql.Row{{"a", nil}, {"b", 50}, {"c", 50}},
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, 0) OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, -1) OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, 1.5) OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, NULL) OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, '2') OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+			{
+				Query:       "SELECT NTH_VALUE(v, id) OVER (ORDER BY id) FROM nth",
+				ExpectedErr: sql.ErrIncorrectArguments,
+			},
+		},
+	},
+	{
 		Name: "nondeterministic window expressions are evaluated independently",
 		SetUpScript: []string{
 			"CREATE TABLE nondeterministic_windows (id int primary key)",
