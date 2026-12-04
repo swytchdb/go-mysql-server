@@ -456,7 +456,7 @@ func TestHandlerComPrepare(t *testing.T) {
 		{
 			name:        "errors are cast to SQLError",
 			statement:   "SELECT * from doesnotexist LIMIT ?",
-			expectedErr: mysql.NewSQLError(mysql.ERNoSuchTable, "", "table not found: %s", "doesnotexist"),
+			expectedErr: mysql.NewSQLError(mysql.ERNoSuchTable, mysql.SSUnknownTable, "table not found: %s", "doesnotexist"),
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

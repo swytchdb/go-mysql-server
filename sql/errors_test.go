@@ -19,7 +19,12 @@ func TestSQLErrorCast(t *testing.T) {
 		code     int
 		sqlState string
 	}{
-		{ErrTableNotFound.New("table not found err"), mysql.ERNoSuchTable, ""},
+		{ErrTableNotFound.New("table not found err"), mysql.ERNoSuchTable, mysql.SSUnknownTable},
+		{ErrPrimaryKeyViolation.New(), mysql.ERDupEntry, mysql.SSDupKey},
+		{ErrInsertIntoNonNullableProvidedNull.New("n"), mysql.ERBadNullError, mysql.SSConstraintViolation},
+		{ErrDatabaseNotFound.New("db"), mysql.ERBadDb, mysql.SSClientError},
+		{ErrKeyTooLong.New(), mysql.ERTooLongKey, mysql.SSClientError},
+		{ErrDatabaseExists.New("db"), mysql.ERDbCreateExists, mysql.SSUnknownSQLState},
 		{integerRangeErr, mysql.ERDataOutOfRange, mysql.SSDataOutOfRange},
 		{ErrPrivilegeCheckFailed.New("'attacker'@'%'"), 1142, "42000"},
 		{ErrInvalidType.New("unhandled mysql error"), mysql.ERUnknownError, ""},
@@ -42,6 +47,32 @@ func TestSQLErrorCast(t *testing.T) {
 			} else {
 				assert.Equal(t, err, nilErr)
 			}
+		})
+	}
+}
+
+func TestSQLStateForCode(t *testing.T) {
+	tests := []struct {
+		code     int
+		sqlState string
+	}{
+		{mysql.ERDupEntry, "23000"},
+		{mysql.ErNoReferencedRow2, "23000"},
+		{mysql.ERRowIsReferenced2, "23000"},
+		{mysql.ERBadNullError, "23000"},
+		{mysql.ERNoSuchTable, "42S02"},
+		{mysql.ERBadFieldError, "42S22"},
+		{mysql.ERParseError, "42000"},
+		{mysql.ERSubqueryNo1Row, "21000"},
+		{mysql.ERLockDeadlock, "40001"},
+		{mysql.ERInvalidJSONTextInParams, "22032"},
+		{mysql.ERDbCreateExists, "HY000"},
+		{mysql.ERUnknownError, "HY000"},
+		{-1, "HY000"},
+	}
+	for _, test := range tests {
+		t.Run(fmt.Sprint(test.code), func(t *testing.T) {
+			assert.Equal(t, test.sqlState, SQLStateForCode(test.code))
 		})
 	}
 }
