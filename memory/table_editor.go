@@ -519,17 +519,8 @@ func (pke *pkTableEditAccumulator) Get(value sql.Row) (sql.Row, bool, error) {
 		return r, false, nil
 	}
 
-	pkColIdxes := pke.pkColumnIndexes()
-	for _, partition := range pke.tableData.partitions {
-		for _, partitionRow := range partition {
-			if columnsMatch(pkColIdxes, nil, partitionRow, value, pke.tableData.schema.Schema) {
-				row := partitionRow
-				if pke.tableData.schema.HasVirtualColumns() {
-					row = normalizeRowForRead(partitionRow, len(pke.tableData.schema.Schema), pke.tableData.virtualColIndexes())
-				}
-				return row, true, nil
-			}
-		}
+	if item, ok := pke.tableData.findPrimary(pke.tableData.primaryKey(value)); ok {
+		return pke.tableData.readRow(item.row), true, nil
 	}
 
 	return nil, false, nil
@@ -550,11 +541,12 @@ func (pke *pkTableEditAccumulator) GetByCols(value sql.Row, cols []int, prefixLe
 		return r, true, nil
 	}
 
+	td := pke.tableData
 	// For virtual columns, find unique secondary indexes that cover these columns
 	// and check their storage for existing conflicting entries.
-	if pke.tableData.schema.HasVirtualColumns() {
-		for idxName, storage := range pke.tableData.secondaryIndexStorage {
-			memIdx, ok := pke.tableData.indexes[string(idxName)]
+	if td.schema.HasVirtualColumns() {
+		for idxName, storage := range td.indexStorage {
+			memIdx, ok := td.indexes[string(idxName)]
 			if !ok || !memIdx.IsUnique() {
 				continue
 			}
@@ -575,36 +567,39 @@ func (pke *pkTableEditAccumulator) GetByCols(value sql.Row, cols []int, prefixLe
 				continue
 			}
 			// Check if any storage entry matches value[cols[i]]
-			for _, storedEntry := range storage {
+			found := false
+			storage.ascend(func(item *orderedItem) bool {
 				entryMatch := true
 				for j, colIdx := range cols {
-					if colIdx >= len(value) || j >= len(storedEntry)-1 {
+					if colIdx >= len(value) || j >= len(item.key) {
 						entryMatch = false
 						break
 					}
-					cmp, err := pke.tableData.schema.Schema[colIdx].Type.Compare(nil, value[colIdx], storedEntry[j])
+					cmp, err := td.schema.Schema[colIdx].Type.Compare(nil, value[colIdx], item.key[j])
 					if err != nil || cmp != 0 {
 						entryMatch = false
 						break
 					}
 				}
-				if entryMatch {
-					return nil, true, nil
-				}
+				found = entryMatch
+				return !found
+			})
+			if found {
+				return nil, true, nil
 			}
 		}
 		return nil, false, nil
 	}
 
-	for _, partition := range pke.tableData.partitions {
-		for _, partitionRow := range partition {
-			if columnsMatch(cols, prefixLengths, partitionRow, value, pke.tableData.schema.Schema) {
-				return partitionRow, true, nil
-			}
+	var existing sql.Row
+	td.candidatesByCols(value, cols, prefixLengths, func(r *storedRow) bool {
+		if columnsMatch(cols, prefixLengths, r.row, value, td.schema.Schema) {
+			existing = td.readRow(r)
+			return false
 		}
-	}
-
-	return nil, false, nil
+		return true
+	})
+	return existing, existing != nil, nil
 }
 
 // ApplyEdits implements the tableEditAccumulator interface.
@@ -624,7 +619,6 @@ func (pke *pkTableEditAccumulator) ApplyEdits(ctx *sql.Context, table *Table) er
 		return err
 	}
 
-	pke.tableData.sortRows(ctx)
 	table.replaceData(pke.tableData)
 
 	return nil
@@ -656,128 +650,49 @@ func (pke *pkTableEditAccumulator) deleteHelper(ctx *sql.Context, table *TableDa
 		return err
 	}
 
-	matches := false
-	var partKey string
-	var rowIdx int
-	for partName, partition := range table.partitions {
-		for partitionRowIndex, partitionRow := range partition {
-			matches = true
-
-			// For DELETE queries, we will have previously selected the row in order to delete it. For REPLACE, we will just
-			// have the row to be replaced, so we need to consider primary key information.
-			pkColIdxes := pke.pkColumnIndexes()
-			if len(pkColIdxes) > 0 {
-				if columnsMatch(pkColIdxes, nil, partitionRow, row, pke.tableData.schema.Schema) {
-					table.partitions[partName] = append(partition[:partitionRowIndex], partition[partitionRowIndex+1:]...)
-					partKey = partName
-					rowIdx = partitionRowIndex
-					break
-				}
-			}
-
-			var err error
-			matches, err = partitionRow.Equals(ctx, row, table.schema.PhysicalSchema())
-			if err != nil {
-				return err
-			}
-
-			if matches {
-				table.partitions[partName] = append(partition[:partitionRowIndex], partition[partitionRowIndex+1:]...)
-				partKey = partName
-				rowIdx = partitionRowIndex
-				break
-			}
-		}
-
-		if matches {
-			break
-		}
+	// For DELETE queries, we will have previously selected the row in order to delete it. For REPLACE, we will just
+	// have the row to be replaced, so we need to consider primary key information.
+	key := table.primaryKey(row)
+	if item, ok := table.findPrimary(key); ok {
+		return table.deleteStoredRow(item)
 	}
 
-	deleteRowFromIndexes(table, partKey, rowIdx)
-
-	return nil
-}
-
-// deleteRowFromIndexes removes the row at the given partition and index from all indexes
-func deleteRowFromIndexes(table *TableData, partKey string, rowIdx int) {
-	for _, idx := range table.indexes {
-		memIdx := idx.(*Index)
-		idxStorage := table.secondaryIndexStorage[indexName(memIdx.ID())]
-		// Iterate backwards so we can remove the trailing N elements without triggering range errors on multiple passes
-		// through the loop
-		for i := len(idxStorage) - 1; i >= 0; i-- {
-			idxRow := idxStorage[i]
-			rowLoc := idxRow[len(idxRow)-1].(primaryRowLocation)
-			if rowLoc.partition == partKey && rowLoc.idx == rowIdx {
-				idxStorage = append(idxStorage[:i], idxStorage[i+1:]...)
-			} else if rowLoc.partition == partKey && rowLoc.idx > rowIdx {
-				// For rows after the one we deleted, offset the row index by -1
-				idxRow[len(idxRow)-1] = primaryRowLocation{rowLoc.partition, rowLoc.idx - 1}
-			}
+	// Otherwise delete a row equal to |row|. Equal rows have equal keys.
+	var match *orderedItem
+	var err error
+	physical := table.schema.PhysicalSchema()
+	storageRow := table.toStorageRow(row)
+	table.rows.equalRun(key, func(item *orderedItem) bool {
+		var eq bool
+		eq, err = table.storageRow(item.row).Equals(ctx, storageRow, physical)
+		if err != nil || eq {
+			match = item
+			return false
 		}
-		table.secondaryIndexStorage[indexName(memIdx.ID())] = idxStorage
+		return true
+	})
+	if err != nil || match == nil {
+		return err
 	}
+	return table.deleteStoredRow(match)
 }
 
-// insertHelper inserts the given row into the given tableData.
+// insertHelper inserts the given row into the given tableData. A row with an identical primary key is replaced: this
+// gives the table map semantics, rather than raising a unique key error.
 func (pke *pkTableEditAccumulator) insertHelper(ctx *sql.Context, table *TableData, row sql.Row) error {
+	if item, ok := table.findPrimary(table.primaryKey(row)); ok {
+		old := item.row
+		if err := table.deleteStoredRow(item); err != nil {
+			return err
+		}
+		return table.insertStoredRow(&storedRow{row: row, part: old.part, seq: old.seq})
+	}
+
 	partIdx, err := table.partition(ctx, row)
 	if err != nil {
 		return err
 	}
-	key := string(table.partitionKeys[partIdx])
-
-	pkColIdxes := pke.pkColumnIndexes()
-	savedPartitionIndex := ""
-	savedPartitionRowIndex := -1
-	if len(pkColIdxes) > 0 {
-		for partitionIndex, partition := range table.partitions {
-			for partitionRowIndex, partitionRow := range partition {
-				if columnsMatch(pkColIdxes, nil, partitionRow, row, pke.tableData.schema.Schema) {
-					// Instead of throwing a unique key error, we perform an update operation to essentially represent
-					// map semantics for the keyed table.
-					savedPartitionIndex = partitionIndex
-					savedPartitionRowIndex = partitionRowIndex
-					break
-				}
-			}
-		}
-	}
-
-	storageRow := pke.tableData.toStorageRow(row)
-
-	var partKey string
-	var rowIdx int
-	if savedPartitionRowIndex > -1 {
-		table.partitions[savedPartitionIndex][savedPartitionRowIndex] = storageRow
-		partKey = savedPartitionIndex
-		rowIdx = savedPartitionRowIndex
-	} else {
-		table.partitions[key] = append(table.partitions[key], storageRow)
-		partKey = key
-		rowIdx = len(table.partitions[key]) - 1
-	}
-
-	err = addRowToIndexes(table, row, partKey, rowIdx)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// addRowToIndexes adds the given row to all indexes
-func addRowToIndexes(table *TableData, row sql.Row, partKey string, rowIdx int) error {
-	for _, idx := range table.indexes {
-		memIdx := idx.(*Index)
-		idxRow, err := memIdx.rowToIndexStorage(row, partKey, rowIdx)
-		if err != nil {
-			return err
-		}
-		table.secondaryIndexStorage[indexName(memIdx.ID())] = append(table.secondaryIndexStorage[indexName(memIdx.ID())], idxRow)
-	}
-	return nil
+	return table.insertStoredRow(newStoredRow(row, partIdx))
 }
 
 // keylessTableEditAccumulator manages updates for a keyless tableData.
@@ -845,14 +760,12 @@ func (k *keylessTableEditAccumulator) GetByCols(value sql.Row, cols []int, prefi
 		}
 	}
 
-	for _, partition := range k.tableData.partitions {
-		for _, partitionRow := range partition {
-			if columnsMatch(cols, prefixLengths, partitionRow, value, k.tableData.schema.Schema) {
-				if deleteCount == 0 {
-					return partitionRow, true, nil
-				}
-				deleteCount--
+	for _, r := range k.tableData.storedRows() {
+		if columnsMatch(cols, prefixLengths, r.row, value, k.tableData.schema.Schema) {
+			if deleteCount == 0 {
+				return k.tableData.readRow(r), true, nil
 			}
+			deleteCount--
 		}
 	}
 
@@ -884,9 +797,6 @@ func (k *keylessTableEditAccumulator) ApplyEdits(ctx *sql.Context, table *Table)
 		}
 	}
 
-	// The primary index is unsorted, but we still need to sort the secondary indexes
-	k.tableData.sortSecondaryIndexes(ctx)
-
 	table.replaceData(k.tableData)
 	return nil
 }
@@ -903,35 +813,24 @@ func (k *keylessTableEditAccumulator) deleteHelper(ctx *sql.Context, table *Tabl
 		return err
 	}
 
-	storageRow := k.tableData.toStorageRow(row)
+	storageRow := table.toStorageRow(row)
+	physical := table.schema.Schema.PhysicalSchema()
 
-	matches := false
-	var partKey string
-	var rowIdx int
-	for partitionIndex, partition := range table.partitions {
-		for partitionRowIndex, partitionRow := range partition {
-			matches = true
-			var err error
-			matches, err = partitionRow.Equals(ctx, storageRow, table.schema.Schema.PhysicalSchema())
-			if err != nil {
-				return err
-			}
-
-			if matches {
-				table.partitions[partitionIndex] = append(partition[:partitionRowIndex], partition[partitionRowIndex+1:]...)
-				partKey = partitionIndex
-				rowIdx = partitionRowIndex
-				break
-			}
+	var match *orderedItem
+	var err error
+	table.rows.ascend(func(item *orderedItem) bool {
+		var eq bool
+		eq, err = table.storageRow(item.row).Equals(ctx, storageRow, physical)
+		if err != nil || eq {
+			match = item
+			return false
 		}
-		if matches {
-			break
-		}
+		return true
+	})
+	if err != nil || match == nil {
+		return err
 	}
-
-	deleteRowFromIndexes(table, partKey, rowIdx)
-
-	return nil
+	return table.deleteStoredRow(match)
 }
 
 // insertHelper inserts into a keyless tableData.
@@ -940,17 +839,7 @@ func (k *keylessTableEditAccumulator) insertHelper(ctx *sql.Context, table *Tabl
 	if err != nil {
 		return err
 	}
-	key := string(table.partitionKeys[partIdx])
-
-	storageRow := k.tableData.toStorageRow(row)
-	table.partitions[key] = append(table.partitions[key], storageRow)
-
-	err = addRowToIndexes(table, row, key, len(table.partitions[key])-1)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return table.insertStoredRow(newStoredRow(row, partIdx))
 }
 
 func formatRow(r sql.Row, idxs []int) string {

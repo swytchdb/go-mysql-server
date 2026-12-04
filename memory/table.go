@@ -142,16 +142,13 @@ func stripTblNames(ctx *sql.Context, e sql.Expression) (sql.Expression, transfor
 // and comment.
 func NewPartitionedTableWithCollation(ctx *sql.Context, db *BaseDatabase, name string, schema sql.PrimaryKeySchema, fkColl *ForeignKeyCollection, numPartitions int, collation sql.CollationID, comment string) *Table {
 	var keys [][]byte
-	var partitions = map[string][]sql.Row{}
 
 	if numPartitions < 1 {
 		numPartitions = 1
 	}
 
 	for i := 0; i < numPartitions; i++ {
-		key := strconv.Itoa(i)
-		keys = append(keys, []byte(key))
-		partitions[key] = []sql.Row{}
+		keys = append(keys, []byte(strconv.Itoa(i)))
 	}
 
 	var autoIncVal uint64
@@ -174,22 +171,22 @@ func NewPartitionedTableWithCollation(ctx *sql.Context, db *BaseDatabase, name s
 	if db != nil {
 		dbName = db.Name()
 	}
+	data := &TableData{
+		dbName:        dbName,
+		tableName:     name,
+		comment:       comment,
+		schema:        schema,
+		fkColl:        fkColl,
+		collation:     collation,
+		partitionKeys: keys,
+		autoIncVal:    autoIncVal,
+		autoColIdx:    autoIncIdx,
+	}
+	data.initStorage()
 	return &Table{
 		name: name,
-		data: &TableData{
-			dbName:                dbName,
-			tableName:             name,
-			comment:               comment,
-			schema:                schema,
-			fkColl:                fkColl,
-			collation:             collation,
-			partitions:            partitions,
-			partitionKeys:         keys,
-			autoIncVal:            autoIncVal,
-			autoColIdx:            autoIncIdx,
-			secondaryIndexStorage: make(map[indexName][]sql.Row),
-		},
-		db: db,
+		data: data,
+		db:   db,
 	}
 }
 
@@ -245,12 +242,11 @@ func (t *Table) UnderlyingTable() *Table {
 }
 
 func (t *Table) GetPartition(key string) []sql.Row {
-	rows, ok := t.data.partitions[key]
-	if ok {
-		return rows
+	p, ok := t.data.partitionIndex([]byte(key))
+	if !ok {
+		return nil
 	}
-
-	return nil
+	return t.data.partitionRows(p)
 }
 
 // Partitions implements the sql.Table interface.
@@ -258,35 +254,12 @@ func (t *Table) Partitions(ctx *sql.Context) (sql.PartitionIter, error) {
 	data := t.sessionTableData(ctx)
 
 	var keys [][]byte
-	for _, k := range data.partitionKeys {
-		if rows, ok := data.partitions[string(k)]; ok && len(rows) > 0 {
+	for i, k := range data.partitionKeys {
+		if data.partCounts[i] > 0 {
 			keys = append(keys, k)
 		}
 	}
 	return &partitionIter{keys: keys}, nil
-}
-
-// rangePartitionIter returns a partition that has range and table data access
-type rangePartitionIter struct {
-	child  *partitionIter
-	ranges sql.Expression
-}
-
-var _ sql.PartitionIter = (*rangePartitionIter)(nil)
-
-func (i rangePartitionIter) Close(ctx *sql.Context) error {
-	return i.child.Close(ctx)
-}
-
-func (i rangePartitionIter) Next(ctx *sql.Context) (sql.Partition, error) {
-	part, err := i.child.Next(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &rangePartition{
-		Partition: part.(*Partition),
-		rang:      i.ranges,
-	}, nil
 }
 
 // indexScanPartitionIter is a partition iterator that returns a single partition for an index scan
@@ -410,103 +383,46 @@ type spatialRangePartition struct {
 func (t *Table) PartitionCount(ctx *sql.Context) (int64, error) {
 	data := t.sessionTableData(ctx)
 
-	return int64(len(data.partitions)), nil
+	return int64(len(data.partitionKeys)), nil
 }
 
-type indexScanRowIter struct {
-	index     *Index
-	ranges    sql.Expression
-	lookup    sql.IndexLookup
-	indexRows []sql.Row
-
-	incrementFunc func()
-	primaryRows   map[string][]sql.Row
-
-	columns     []int
-	virtualCols []int
-	i           int
-	numColumns  int
-}
-
-func newIndexScanRowIter(
-	index *Index,
-	lookup sql.IndexLookup,
-	ranges sql.Expression,
-	primaryRows map[string][]sql.Row,
-	indexRows []sql.Row,
-	columns []int,
-	numColumns int,
-	virtualCols []int,
-) *indexScanRowIter {
-
-	i := 0
-	if lookup.IsReverse {
-		i = len(indexRows) - 1
+// indexScanRows returns the stored rows, in storage layout, that |isp| selects, in index order.
+func (t *Table) indexScanRows(data *TableData, isp indexScanPartition) ([]sql.Row, error) {
+	ranges, _ := isp.lookup.Ranges.(sql.MySQLRangeCollection)
+	narrowable := 0
+	if isp.ranges != nil {
+		narrowable = narrowableColumns(isp.index)
 	}
 
-	iter := &indexScanRowIter{
-		i:           i,
-		index:       index,
-		lookup:      lookup,
-		ranges:      ranges,
-		primaryRows: primaryRows,
-		indexRows:   indexRows,
-		columns:     columns,
-		numColumns:  numColumns,
-		virtualCols: virtualCols,
-	}
-
-	if lookup.IsReverse {
-		iter.incrementFunc = func() {
-			iter.i--
+	if isp.index.ID() == "PRIMARY" {
+		// The caller filters the rows by the lookup's range expression.
+		items := scanRanges(data.rows, ranges, narrowable, isp.lookup.IsReverse)
+		rows := make([]sql.Row, len(items))
+		for i, item := range items {
+			rows[i] = data.storageRow(item.row)
 		}
-	} else {
-		iter.incrementFunc = func() {
-			iter.i++
-		}
+		return rows, nil
 	}
 
-	return iter
-}
-
-func (i *indexScanRowIter) Next(ctx *sql.Context) (sql.Row, error) {
-	if i.i >= len(i.indexRows) || i.i < 0 {
-		return nil, io.EOF
+	tree, ok := data.indexStorage[storageIndexName(isp.index)]
+	if !ok {
+		return nil, nil
 	}
-
-	var row sql.Row
-	for ; i.i < len(i.indexRows) && i.i >= 0; i.incrementFunc() {
-		idxRow := i.indexRows[i.i]
-		rowLoc := idxRow[len(idxRow)-1].(primaryRowLocation)
-		// this is a bit of a hack: during self-referential foreign key delete cascades, the index storage rows don't get
-		// updated at the same time the primary table storage does, since we update the slices directly in the case of
-		// the primary index but update the map entries for the secondary index storage.
-		// TODO: revisit this once we have b-tree storage in place
-		if len(i.primaryRows[rowLoc.partition]) <= rowLoc.idx {
-			continue
+	items := scanRanges(tree, ranges, narrowable, isp.lookup.IsReverse)
+	rows := make([]sql.Row, 0, len(items))
+	for _, item := range items {
+		if isp.ranges != nil {
+			matches, err := indexRowMatches(isp.ranges, item.key)
+			if err != nil {
+				return nil, err
+			}
+			if !matches {
+				continue
+			}
 		}
-
-		candidate := i.primaryRows[rowLoc.partition][rowLoc.idx]
-
-		matches, err := indexRowMatches(i.ranges, idxRow[:len(idxRow)-1])
-		if err != nil {
-			return nil, err
-		}
-
-		if matches {
-			row = candidate
-			i.incrementFunc()
-			break
-		}
+		rows = append(rows, data.storageRow(item.row))
 	}
-
-	if row == nil {
-		return nil, io.EOF
-	}
-
-	row = normalizeRowForRead(row, i.numColumns, i.virtualCols)
-
-	return projectRow(i.columns, row), nil
+	return rows, nil
 }
 
 func indexRowMatches(ranges sql.Expression, candidate sql.Row) (bool, error) {
@@ -518,37 +434,37 @@ func indexRowMatches(ranges sql.Expression, candidate sql.Row) (bool, error) {
 	return sql.IsTrue(result), nil
 }
 
-func (i *indexScanRowIter) Close(context *sql.Context) error {
-	return nil
-}
-
 // PartitionRows implements the sql.PartitionRows interface.
 func (t *Table) PartitionRows(ctx *sql.Context, partition sql.Partition) (sql.RowIter, error) {
 	data := t.sessionTableData(ctx)
 
-	if isp, ok := partition.(indexScanPartition); ok {
-		numColumns := len(data.schema.Schema)
-		if len(t.columns) > 0 {
-			numColumns = len(t.columns)
-		}
+	numColumns := len(data.schema.Schema)
+	if len(t.columns) > 0 {
+		numColumns = len(t.columns)
+	}
 
-		return newIndexScanRowIter(
-			isp.index,
-			isp.lookup,
-			isp.ranges,
-			data.partitions,
-			data.secondaryIndexStorage[indexName(isp.index.Name)],
-			t.columns,
-			numColumns,
-			data.virtualColIndexes(),
-		), nil
+	if isp, ok := partition.(indexScanPartition); ok {
+		rows, err := t.indexScanRows(data, isp)
+		if err != nil {
+			return nil, err
+		}
+		var filters []sql.Expression
+		if isp.index.ID() == "PRIMARY" {
+			filters = t.filters
+			if isp.ranges != nil {
+				filters = append(append([]sql.Expression{}, t.filters...), isp.ranges)
+			}
+		}
+		return &tableIter{
+			rows:        rows,
+			columns:     t.columns,
+			numColumns:  numColumns,
+			virtualCols: data.virtualColIndexes(),
+			filters:     filters,
+		}, nil
 	}
 
 	filters := t.filters
-	if r, ok := partition.(*rangePartition); ok && r.rang != nil {
-		// index lookup is currently a single filter applied to a full table scan
-		filters = append(t.filters, r.rang)
-	}
 
 	if p, ok := partition.(ordinalPartition); ok {
 		numColumns := len(data.schema.Schema)
@@ -582,8 +498,10 @@ func (t *Table) PartitionRows(ctx *sql.Context, partition sql.Partition) (sql.Ro
 			return nil, err
 		}
 
-		// Assume only one partition for now
-		allRows := data.partitions[string(data.partitionKeys[0])]
+		allRows := make([]sql.Row, 0, data.rows.len())
+		for _, r := range data.storedRows() {
+			allRows = append(allRows, data.storageRow(r))
+		}
 
 		// A vector index contains no entry for a row whose indexed value is SQL NULL, so an index scan never returns those
 		// rows. Built-in types cannot create a vector index over a nullable column, making this a safety check for
@@ -622,19 +540,13 @@ func (t *Table) PartitionRows(ctx *sql.Context, partition sql.Partition) (sql.Ro
 		}, nil
 	}
 
-	rows, ok := data.partitions[string(partition.Key())]
+	p, ok := data.partitionIndex(partition.Key())
 	if !ok {
 		return nil, sql.ErrPartitionNotFound.New(partition.Key())
 	}
-	// The slice could be altered by other operations taking place during iteration (such as deletion or insertion), so
-	// make a copy of the values as they exist when execution begins.
-	rowsCopy := make([]sql.Row, len(rows))
-	copy(rowsCopy, rows)
-
-	numColumns := len(data.schema.Schema)
-	if len(t.columns) > 0 {
-		numColumns = len(t.columns)
-	}
+	// Storage may change during iteration (such as deletion or insertion), so take the rows as they exist when
+	// execution begins.
+	rowsCopy := data.partitionRows(p)
 
 	if r, ok := partition.(*spatialRangePartition); ok {
 		// TODO: virtual column support
@@ -1201,10 +1113,7 @@ func fulltextTableSets(ctx *sql.Context, data *TableData, db *BaseDatabase) ([]f
 func (t *Table) Truncate(ctx *sql.Context) (int, error) {
 	data := t.sessionTableData(ctx)
 
-	count := 0
-	for key := range data.partitions {
-		count += len(data.partitions[key])
-	}
+	count := data.rows.len()
 
 	data.truncate(ctx, data.schema)
 	return count, nil
@@ -1272,12 +1181,12 @@ func (t *Table) AddColumn(ctx *sql.Context, column *sql.Column, order *sql.Colum
 	sess := SessionFromContext(ctx)
 	data := sess.tableData(t)
 
-	newColIdx, data, err := addColumnToSchema(ctx, data, column, order)
+	_, data, err := addColumnToSchema(ctx, data, column, order)
 	if err != nil {
 		return err
 	}
 
-	err = insertValueInRows(ctx, data, newColIdx, column.Default)
+	err = insertValueInRows(ctx, data, data.schema.IndexOf(column.Name, data.tableName), column.Default)
 	if err != nil {
 		return err
 	}
@@ -1336,25 +1245,24 @@ func addColumnToSchema(ctx *sql.Context, data *TableData, newCol *sql.Column, or
 		data.autoIncVal = 0
 
 		if newColIdx < len(data.schema.Schema) {
-			for _, p := range data.partitions {
-				for _, row := range p {
-					if row[newColIdx] == nil {
-						continue
-					}
+			for _, r := range data.storedRows() {
+				row := r.row
+				if row[newColIdx] == nil {
+					continue
+				}
 
-					cmp, err := newCol.Type.Compare(ctx, row[newColIdx], data.autoIncVal)
+				cmp, err := newCol.Type.Compare(ctx, row[newColIdx], data.autoIncVal)
+				if err != nil {
+					panic(err)
+				}
+
+				if cmp > 0 {
+					var val interface{}
+					val, _, err = types.Uint64.Convert(ctx, row[newColIdx])
 					if err != nil {
 						panic(err)
 					}
-
-					if cmp > 0 {
-						var val interface{}
-						val, _, err = types.Uint64.Convert(ctx, row[newColIdx])
-						if err != nil {
-							panic(err)
-						}
-						data.autoIncVal = val.(uint64)
-					}
+					data.autoIncVal = val.(uint64)
 				}
 			}
 		} else {
@@ -1426,16 +1334,20 @@ func (t *Table) DropColumn(ctx *sql.Context, columnName string) error {
 	sess := SessionFromContext(ctx)
 	data := sess.tableData(t)
 
+	oldRows := data.storedRows()
 	droppedCol, data := dropColumnFromSchema(ctx, data, columnName)
-	for k, p := range data.partitions {
-		newP := make([]sql.Row, len(p))
-		for i, row := range p {
-			var newRow sql.Row
-			newRow = append(newRow, row[:droppedCol]...)
-			newRow = append(newRow, row[droppedCol+1:]...)
-			newP[i] = newRow
-		}
-		data.partitions[k] = newP
+	newRows := make([]*storedRow, len(oldRows))
+	for i, r := range oldRows {
+		row := r.row
+		var newRow sql.Row
+		newRow = append(newRow, row[:droppedCol]...)
+		newRow = append(newRow, row[droppedCol+1:]...)
+		newRows[i] = &storedRow{row: newRow, part: r.part, seq: r.seq}
+	}
+	// Index expressions refer to columns by position, which the drop shifted.
+	data.indexes = rewriteIndexes(ctx, data.indexes, data.schema)
+	if err := data.rebuildStorage(newRows); err != nil {
+		return err
 	}
 
 	sess.putTable(data)
@@ -1512,10 +1424,13 @@ func (t *Table) ModifyColumn(ctx *sql.Context, columnName string, column *sql.Co
 	}
 
 	// Virtual columns are not stored in partition rows, so skip the row rewrite for them
+	oldRows := data.storedRows()
+	newRows := oldRows
 	if !data.schema.Schema[oldIdx].Virtual {
-		for k, p := range data.partitions {
-			newP := make([]sql.Row, len(p))
-			for i, row := range p {
+		newRows = make([]*storedRow, len(oldRows))
+		for i, r := range oldRows {
+			row := r.row
+			{
 				var oldRowWithoutVal sql.Row
 				oldRowWithoutVal = append(oldRowWithoutVal, row[:oldIdx]...)
 				oldRowWithoutVal = append(oldRowWithoutVal, row[oldIdx+1:]...)
@@ -1534,9 +1449,8 @@ func (t *Table) ModifyColumn(ctx *sql.Context, columnName string, column *sql.Co
 				newRow = append(newRow, oldRowWithoutVal[:newIdx]...)
 				newRow = append(newRow, newVal)
 				newRow = append(newRow, oldRowWithoutVal[newIdx:]...)
-				newP[i] = newRow
+				newRows[i] = &storedRow{row: newRow, part: r.part, seq: r.seq}
 			}
-			data.partitions[k] = newP
 		}
 	}
 
@@ -1574,6 +1488,11 @@ func (t *Table) ModifyColumn(ctx *sql.Context, columnName string, column *sql.Co
 		}
 	}
 
+	// The column's type, and so the order of keys that include it, may have changed.
+	if err := data.rebuildStorage(newRows); err != nil {
+		return err
+	}
+
 	sess.putTable(data)
 
 	return nil
@@ -1593,7 +1512,7 @@ var debugDataPrint = false
 
 func (t *Table) DebugString(ctx *sql.Context) string {
 	if debugDataPrint {
-		p := t.data.partitions["0"]
+		p := t.data.partitionRows(0)
 		s := ""
 		for i, row := range p {
 			if i > 0 {
@@ -1755,18 +1674,18 @@ func (t *IndexedTable) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup
 	}
 
 	if lookup.Index.ID() == "PRIMARY" {
-		child, err := t.Table.Partitions(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		return rangePartitionIter{
-			child:  child.(*partitionIter),
+		// The filter applies to whole rows, which the primary tree holds.
+		return &indexScanPartitionIter{
+			index:  memIdx,
+			lookup: lookup,
 			ranges: filter,
 		}, nil
 	}
 
-	indexFilter := adjustRangeScanFilterForIndexLookup(ctx, filter, memIdx)
+	var indexFilter sql.Expression
+	if filter != nil {
+		indexFilter = adjustRangeScanFilterForIndexLookup(ctx, filter, memIdx)
+	}
 
 	return &indexScanPartitionIter{
 		index:  memIdx,
@@ -2180,8 +2099,10 @@ func (t *Table) DropIndex(ctx *sql.Context, name string) error {
 
 	for idxName := range data.indexes {
 		if strings.ToLower(idxName) == strings.ToLower(name) {
+			if memIdx, ok := data.indexes[idxName].(*Index); ok {
+				delete(data.indexStorage, storageIndexName(memIdx))
+			}
 			delete(data.indexes, idxName)
-			delete(data.secondaryIndexStorage, indexName(idxName))
 			return nil
 		}
 	}
@@ -2202,7 +2123,12 @@ func (t *Table) RenameIndex(ctx *sql.Context, oldName string, newName string) er
 	if idx, ok := data.indexes[lowerCaseOldName]; ok {
 		delete(data.indexes, lowerCaseOldName)
 		data.indexes[lowerCaseNewName] = idx
+		oldStorageName := storageIndexName(idx.(*Index))
 		idx.(*Index).Name = newName
+		if tree, ok := data.indexStorage[oldStorageName]; ok {
+			delete(data.indexStorage, oldStorageName)
+			data.indexStorage[storageIndexName(idx.(*Index))] = tree
+		}
 	}
 	return nil
 }
@@ -2334,70 +2260,6 @@ func (t *Table) CreatePrimaryKey(ctx *sql.Context, columns []sql.IndexColumn) er
 type pkfield struct {
 	c *sql.Column
 	i int
-}
-
-type partitionRow struct {
-	partitionName string
-	rowIdx        int
-}
-
-type partitionssort struct {
-	ctx     *sql.Context
-	ps      map[string][]sql.Row
-	indexes map[indexName][]sql.Row
-	pk      []pkfield
-	allRows []partitionRow
-}
-
-func (ps partitionssort) Len() int {
-	return len(ps.allRows)
-}
-
-func (ps partitionssort) Less(i, j int) bool {
-	lidx := ps.allRows[i]
-	ridx := ps.allRows[j]
-	lr := ps.ps[lidx.partitionName][lidx.rowIdx]
-	rr := ps.ps[ridx.partitionName][ridx.rowIdx]
-	return ps.pkLess(lr, rr)
-}
-
-func (ps partitionssort) pkLess(l, r sql.Row) bool {
-	for _, f := range ps.pk {
-		r, err := f.c.Type.Compare(ps.ctx, l[f.i], r[f.i])
-		if err != nil {
-			panic(err)
-		}
-		if r != 0 {
-			return r < 0
-		}
-	}
-	return false
-}
-
-func (ps partitionssort) Swap(i, j int) {
-	lidx := ps.allRows[i]
-	ridx := ps.allRows[j]
-	ps.ps[lidx.partitionName][lidx.rowIdx], ps.ps[ridx.partitionName][ridx.rowIdx] = ps.ps[ridx.partitionName][ridx.rowIdx], ps.ps[lidx.partitionName][lidx.rowIdx]
-
-	// Now update the index storage locations for the swap we just performed as well. This is frankly awful performance
-	// that turns the sort operation into worse than cubic. Doing better requires doing something more intelligent than
-	// sorted slices for rows and indexes, some sort of sorted collection.
-	for _, indexRows := range ps.indexes {
-		for _, idxRow := range indexRows {
-			rowLoc := idxRow[len(idxRow)-1].(primaryRowLocation)
-			if rowLoc.partition == lidx.partitionName && rowLoc.idx == lidx.rowIdx {
-				idxRow[len(idxRow)-1] = primaryRowLocation{
-					partition: ridx.partitionName,
-					idx:       ridx.rowIdx,
-				}
-			} else if rowLoc.partition == ridx.partitionName && rowLoc.idx == ridx.rowIdx {
-				idxRow[len(idxRow)-1] = primaryRowLocation{
-					partition: lidx.partitionName,
-					idx:       lidx.rowIdx,
-				}
-			}
-		}
-	}
 }
 
 func (t Table) copy() *Table {
@@ -2689,12 +2551,12 @@ func (t *TableRevision) Inserter(ctx *sql.Context) sql.RowInserter {
 }
 
 func (t *TableRevision) AddColumn(ctx *sql.Context, column *sql.Column, order *sql.ColumnOrder) error {
-	newColIdx, data, err := addColumnToSchema(ctx, t.data, column, order)
+	_, data, err := addColumnToSchema(ctx, t.data, column, order)
 	if err != nil {
 		return err
 	}
 
-	err = insertValueInRows(ctx, data, newColIdx, column.Default)
+	err = insertValueInRows(ctx, data, data.schema.IndexOf(column.Name, data.tableName), column.Default)
 	if err != nil {
 		return err
 	}
