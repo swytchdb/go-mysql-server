@@ -713,9 +713,11 @@ func (j *jsonArrayBuffer) Update(ctx *sql.Context, row sql.Row) error {
 	}
 	if js, ok := v.(sql.JSONWrapper); ok {
 		v, err = js.ToInterface(ctx)
-		if err != nil {
-			return err
-		}
+	} else {
+		v, err = types.JSONScalar(ctx, j.expr.Type(ctx), v)
+	}
+	if err != nil {
+		return err
 	}
 
 	j.vals = append(j.vals, v)

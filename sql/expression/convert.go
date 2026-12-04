@@ -417,6 +417,15 @@ func convertValue(ctx *sql.Context, val any, castTo string, origType sql.Type, t
 		}
 		return val, nil
 	case ConvertToJSON:
+		switch origType.(type) {
+		case sql.EnumType, sql.SetType:
+			// The JSON value of an ENUM or SET is its label, as a string, not the label parsed as JSON.
+			label, err := types.JSONScalar(ctx, origType, val)
+			if err != nil {
+				return nil, err
+			}
+			return types.JSONDocument{Val: label}, nil
+		}
 		val, _, err = types.JSON.Convert(ctx, val)
 		if err != nil {
 			return nil, err

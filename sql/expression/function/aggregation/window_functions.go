@@ -1064,9 +1064,11 @@ func (a *WindowedJSONArrayAgg) aggregateVals(ctx *sql.Context, interval sql.Wind
 		}
 		if js, ok := v.(sql.JSONWrapper); ok {
 			v, err = js.ToInterface(ctx)
-			if err != nil {
-				return nil, err
-			}
+		} else {
+			v, err = types.JSONScalar(ctx, a.expr.Type(ctx), v)
+		}
+		if err != nil {
+			return nil, err
 		}
 
 		vals = append(vals, v)
@@ -1155,9 +1157,11 @@ func (a *WindowedJSONObjectAgg) aggregateVals(ctx *sql.Context, interval sql.Win
 		}
 		if js, ok := val.(sql.JSONWrapper); ok {
 			val, err = js.ToInterface(ctx)
-			if err != nil {
-				return nil, err
-			}
+		} else {
+			val, err = types.JSONScalar(ctx, a.j.value.Type(ctx), val)
+		}
+		if err != nil {
+			return nil, err
 		}
 
 		// Update the map.
