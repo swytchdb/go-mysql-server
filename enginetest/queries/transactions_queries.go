@@ -88,6 +88,81 @@ FROM task_instance INNER JOIN job ON job.id = task_instance.queued_by_job_id INN
 		},
 	},
 	{
+		// The locking clauses are a no-op, but MySQL rejects a table named by more than one of them.
+		Name:    "FOR SHARE and multiple locking clauses",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE t1 (id INT PRIMARY KEY)",
+			"CREATE TABLE t2 (id INT PRIMARY KEY)",
+			"INSERT INTO t1 VALUES (1)",
+			"INSERT INTO t2 VALUES (2)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT * FROM t1 FOR SHARE",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT * FROM t1 FOR SHARE NOWAIT",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT * FROM t1 FOR SHARE SKIP LOCKED",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT * FROM t1 x, t2 FOR SHARE OF x, t2 NOWAIT",
+				Expected: []sql.Row{{1, 2}},
+			},
+			{
+				Query:    "SELECT * FROM t1, t2 FOR UPDATE OF t1 FOR SHARE OF t2 SKIP LOCKED",
+				Expected: []sql.Row{{1, 2}},
+			},
+			{
+				Query:    "(SELECT * FROM t1) UNION (SELECT * FROM t2) FOR SHARE",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT * FROM t1 WHERE id IN (SELECT id FROM t1 FOR SHARE) FOR UPDATE",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT 1 FOR UPDATE FOR SHARE",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:          "SELECT * FROM t1 FOR SHARE OF t2",
+				ExpectedErr:    sql.ErrUnresolvedTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrUnresolvedTableLock.Message, "t2"),
+			},
+			{
+				Query:          "SELECT * FROM t1 FOR UPDATE FOR SHARE",
+				ExpectedErr:    sql.ErrDuplicateTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrDuplicateTableLock.Message, "t1"),
+			},
+			{
+				Query:          "SELECT * FROM t1 FOR UPDATE OF t1, t1",
+				ExpectedErr:    sql.ErrDuplicateTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrDuplicateTableLock.Message, "t1"),
+			},
+			{
+				Query:          "SELECT * FROM t1, t2 FOR SHARE OF t2 FOR UPDATE OF t1, t2",
+				ExpectedErr:    sql.ErrDuplicateTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrDuplicateTableLock.Message, "t2"),
+			},
+			{
+				Query:          "SELECT * FROM t1, t2 FOR UPDATE OF t1 LOCK IN SHARE MODE",
+				ExpectedErr:    sql.ErrDuplicateTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrDuplicateTableLock.Message, "t1"),
+			},
+			{
+				Query:          "SELECT (SELECT id FROM t2 FOR SHARE OF t2 FOR UPDATE) FROM t1",
+				ExpectedErr:    sql.ErrDuplicateTableLock,
+				ExpectedErrStr: fmt.Sprintf(sql.ErrDuplicateTableLock.Message, "t2"),
+			},
+		},
+	},
+	{
 		Name: "failed statements data validation for INSERT, UPDATE",
 		SetUpScript: []string{
 			"CREATE TABLE test (pk BIGINT PRIMARY KEY, v1 BIGINT, INDEX (v1));",

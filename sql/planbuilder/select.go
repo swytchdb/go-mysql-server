@@ -16,6 +16,8 @@ package planbuilder
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 
 	ast "github.com/dolthub/vitess/go/vt/sqlparser"
 
@@ -319,9 +321,10 @@ func (b *Builder) renameSource(scope *scope, table string, cols []string) {
 	}
 }
 
-// buildForUpdateOf builds the `FOR UPDATE OF` clause, ensuring that all tables listed are
-// present in the clause. `FOR UPDATE` in general is a no-op, so `FOR UPDATE OF` is
-// also a no-op: https://www.dolthub.com/blog/2023-10-23-hold-my-beer/
+// buildForUpdateOf checks the locking clauses (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`) of a query block, as
+// MySQL does: every table in an `OF` list must be in the query block, and no table may be locked by more than one
+// clause. A clause without an `OF` list locks every table. The clauses are otherwise a no-op:
+// https://www.dolthub.com/blog/2023-10-23-hold-my-beer/
 // TODO: implement actual row-level locking for `FOR UPDATE` clauses in general.
 func (b *Builder) buildForUpdateOf(lock *ast.Lock, fromScope *scope) {
 	if lock == nil {
@@ -334,6 +337,33 @@ func (b *Builder) buildForUpdateOf(lock *ast.Lock, fromScope *scope) {
 		if !fromScope.hasTable(tableNameStr) {
 			b.handleErr(sql.ErrUnresolvedTableLock.New(tableNameStr))
 			return
+		}
+	}
+
+	if len(lock.Clauses) < 2 && len(lock.Tables) < 2 {
+		return
+	}
+	var allTables []string
+	for name := range fromScope.tables {
+		allTables = append(allTables, name)
+	}
+	sort.Strings(allTables)
+	locked := make(map[string]struct{})
+	for _, clause := range lock.Clauses {
+		tables := allTables
+		if len(clause.Tables) > 0 {
+			tables = make([]string, len(clause.Tables))
+			for i, t := range clause.Tables {
+				tables[i] = t.Name.String()
+			}
+		}
+		for _, name := range tables {
+			key := strings.ToLower(name)
+			if _, ok := locked[key]; ok {
+				b.handleErr(sql.ErrDuplicateTableLock.New(name))
+				return
+			}
+			locked[key] = struct{}{}
 		}
 	}
 }
