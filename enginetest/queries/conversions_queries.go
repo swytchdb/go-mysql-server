@@ -24,6 +24,66 @@ import (
 // ConversionsScriptTests contains self-contained conversions script tests.
 var ConversionsScriptTests = []ScriptTest{
 	{
+		// As a string, a BIT(N) value is its ceil(N/8) bytes, most significant first, not its decimal digits.
+		Dialect: "mysql",
+		Name:    "casting BIT to a string gives its bytes",
+		SetUpScript: []string{
+			"CREATE TABLE bits (id INT PRIMARY KEY, b BIT(10), b1 BIT(1), b8 BIT(8), b9 BIT(9), b64 BIT(64));",
+			"INSERT INTO bits VALUES (1, 3, 1, 255, 256, 1), (2, 65, 0, 65, 511, 18446744073709551615), (3, NULL, NULL, NULL, NULL, NULL);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// Bytes that aren't valid utf8mb4 (0xFF) give NULL.
+				Query: "SELECT id, HEX(CAST(b AS CHAR)), HEX(CAST(b1 AS CHAR)), HEX(CAST(b8 AS CHAR)), HEX(CAST(b9 AS CHAR)), HEX(CAST(b64 AS CHAR)) FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, "0003", "01", nil, "0100", "0000000000000001"},
+					{2, "0041", "00", "41", nil, nil},
+					{3, nil, nil, nil, nil, nil},
+				},
+			},
+			{
+				Query: "SELECT id, HEX(CAST(b AS BINARY)), HEX(CONVERT(b9, BINARY)), HEX(CONVERT(b, CHAR)) FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, "0003", "0100", "0003"},
+					{2, "0041", "01FF", "0041"},
+					{3, nil, nil, nil},
+				},
+			},
+			{
+				Query: "SELECT id, HEX(CAST(b AS BINARY(4))), HEX(CAST(b AS CHAR(1))) FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, "00030000", "00"},
+					{2, "00410000", "00"},
+					{3, nil, nil},
+				},
+			},
+			{
+				Query: "SELECT id, JSON_OBJECT('b', CAST(b AS CHAR)) FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, types.MustJSON(`{"b": "\u0000\u0003"}`)},
+					{2, types.MustJSON(`{"b": "\u0000A"}`)},
+					{3, types.MustJSON(`{"b": null}`)},
+				},
+			},
+			{
+				Query: "SELECT id, CAST(b8 AS CHAR) = 'A', LENGTH(CAST(b AS CHAR)) FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, nil, 2},
+					{2, true, 2},
+					{3, nil, nil},
+				},
+			},
+			{
+				Query: "SELECT id, CAST(b AS UNSIGNED), b + 0 FROM bits ORDER BY id;",
+				Expected: []sql.Row{
+					{1, uint64(3), 3},
+					{2, uint64(65), 65},
+					{3, nil, nil},
+				},
+			},
+		},
+	},
+	{
 		Dialect: "mysql",
 		Name:    "string to number comparison correctly truncates",
 		Assertions: []ScriptTestAssertion{
