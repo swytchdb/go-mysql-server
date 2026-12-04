@@ -84,6 +84,11 @@ func (m *Memo) StatsProvider() sql.StatsProvider {
 	return m.statsProv
 }
 
+// Scope returns the scope of the query being planned, which is nil for a top-level query.
+func (m *Memo) Scope() *plan.Scope {
+	return m.scope
+}
+
 // SessionHints returns any hints that have been enabled in the session for join planning,
 // such as the @@disable_merge_join SQL system variable.
 func (m *Memo) SessionHints(ctx *sql.Context) (hints []Hint) {

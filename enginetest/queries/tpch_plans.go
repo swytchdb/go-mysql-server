@@ -148,11 +148,14 @@ order by
 			"         │                   │   │   │   ├─ Eq\n" +
 			"         │                   │   │   │   │   ├─ part.p_partkey:0!null\n" +
 			"         │                   │   │   │   │   └─ partsupp.ps_partkey:28!null\n" +
-			"         │                   │   │   │   └─ Table\n" +
-			"         │                   │   │   │       ├─ name: partsupp\n" +
-			"         │                   │   │   │       ├─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
+			"         │                   │   │   │   └─ IndexedTableAccess(partsupp)\n" +
+			"         │                   │   │   │       ├─ index: [partsupp.PS_PARTKEY,partsupp.PS_SUPPKEY]\n" +
+			"         │                   │   │   │       ├─ keys: [part.p_partkey:0!null]\n" +
 			"         │                   │   │   │       ├─ colSet: (29,30,32)\n" +
-			"         │                   │   │   │       └─ tableId: 6\n" +
+			"         │                   │   │   │       ├─ tableId: 6\n" +
+			"         │                   │   │   │       └─ Table\n" +
+			"         │                   │   │   │           ├─ name: partsupp\n" +
+			"         │                   │   │   │           └─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
 			"         │                   │   │   └─ IndexedTableAccess(supplier)\n" +
 			"         │                   │   │       ├─ index: [supplier.S_SUPPKEY]\n" +
 			"         │                   │   │       ├─ keys: [partsupp.ps_suppkey:29!null]\n" +
@@ -250,14 +253,15 @@ order by
 			"         │       └─ GroupBy\n" +
 			"         │           ├─ select: MIN(partsupp.ps_supplycost)\n" +
 			"         │           ├─ group: \n" +
-			"         │           └─ LookupJoin (estimated cost=2833.667 rows=850)\n" +
-			"         │               ├─ LookupJoin (estimated cost=2834.358 rows=850)\n" +
-			"         │               │   ├─ LookupJoin (estimated cost=2834.358 rows=850)\n" +
+			"         │           └─ LookupJoin (estimated cost=140.016 rows=42)\n" +
+			"         │               ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
+			"         │               │   ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
 			"         │               │   │   ├─ Filter\n" +
 			"         │               │   │   │   ├─ (part.p_partkey = partsupp.ps_partkey)\n" +
-			"         │               │   │   │   └─ Table\n" +
-			"         │               │   │   │       ├─ name: partsupp\n" +
-			"         │               │   │   │       └─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
+			"         │               │   │   │   └─ IndexedTableAccess(partsupp)\n" +
+			"         │               │   │   │       ├─ index: [partsupp.PS_PARTKEY,partsupp.PS_SUPPKEY]\n" +
+			"         │               │   │   │       ├─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
+			"         │               │   │   │       └─ keys: part.p_partkey\n" +
 			"         │               │   │   └─ IndexedTableAccess(supplier)\n" +
 			"         │               │   │       ├─ index: [supplier.S_SUPPKEY]\n" +
 			"         │               │   │       ├─ columns: [s_suppkey s_nationkey]\n" +
@@ -309,14 +313,15 @@ order by
 			"         │       └─ GroupBy\n" +
 			"         │           ├─ select: MIN(partsupp.ps_supplycost)\n" +
 			"         │           ├─ group: \n" +
-			"         │           └─ LookupJoin (estimated cost=2833.667 rows=850)\n" +
-			"         │               ├─ LookupJoin (estimated cost=2834.358 rows=850)\n" +
-			"         │               │   ├─ LookupJoin (estimated cost=2834.358 rows=850)\n" +
+			"         │           └─ LookupJoin (estimated cost=140.016 rows=42)\n" +
+			"         │               ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
+			"         │               │   ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
 			"         │               │   │   ├─ Filter\n" +
 			"         │               │   │   │   ├─ (part.p_partkey = partsupp.ps_partkey)\n" +
-			"         │               │   │   │   └─ Table\n" +
-			"         │               │   │   │       ├─ name: partsupp\n" +
-			"         │               │   │   │       └─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
+			"         │               │   │   │   └─ IndexedTableAccess(partsupp)\n" +
+			"         │               │   │   │       ├─ index: [partsupp.PS_PARTKEY,partsupp.PS_SUPPKEY]\n" +
+			"         │               │   │   │       ├─ columns: [ps_partkey ps_suppkey ps_supplycost]\n" +
+			"         │               │   │   │       └─ keys: part.p_partkey\n" +
 			"         │               │   │   └─ IndexedTableAccess(supplier)\n" +
 			"         │               │   │       ├─ index: [supplier.S_SUPPKEY]\n" +
 			"         │               │   │       ├─ columns: [s_suppkey s_nationkey]\n" +

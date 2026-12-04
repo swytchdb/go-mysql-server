@@ -775,6 +775,71 @@ AND id NOT IN (SELECT item_id FROM tags WHERE tag = 'x')`,
 		},
 	},
 	{
+		Name: "correlated subqueries that join tables look up rows by outer scope values",
+		SetUpScript: []string{
+			"create table cat (id int primary key, name varchar(10));",
+			"create table item (id int primary key, cat_id int, code varchar(10), key (cat_id), key (cat_id, code));",
+			"create table link (item_id int, tag_id int, primary key (item_id, tag_id));",
+			"create table tag (id int primary key, label varchar(10) collate utf8mb4_0900_ai_ci, key (label));",
+			"create table o (id int primary key, cat_id int, code varchar(10), s varchar(10), label varchar(10) collate utf8mb4_0900_ai_ci, tag_id int);",
+			"insert into cat values (1, 'one'), (2, 'two'), (3, 'three'), (4, 'four');",
+			"insert into item values (1, 1, 'a'), (2, 1, 'b'), (3, 1, 'b'), (4, 2, 'a'), (5, 2, 'c'), (6, null, 'a'), (7, null, 'b'), (8, 3, null);",
+			"insert into link values (1, 1), (1, 2), (2, 1), (3, 3), (4, 1), (4, 2), (5, 2), (6, 1), (7, 2), (8, 3);",
+			"insert into tag values (1, 'ab'), (2, 'Ab'), (3, 'cd');",
+			"insert into o values (1, 1, 'b', '01', 'AB', 1), (2, 2, 'a', '2', 'áb', 2), (3, null, 'a', null, 'CD', null), (4, 3, null, '3.0', 'zz', 3), (5, 9, 'x', '9', null, 9);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT c.id, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = c.id) AS n FROM cat c ORDER BY c.id",
+				Expected: []sql.Row{{1, 4}, {2, 3}, {3, 1}, {4, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = o.cat_id) AS eq, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id <=> o.cat_id) AS nulleq FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 4, 4}, {2, 3, 3}, {3, 0, 2}, {4, 1, 1}, {5, 0, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = o.cat_id AND i.code = 'b') AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 2}, {2, 0}, {3, 0}, {4, 0}, {5, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = o.cat_id AND i.code = o.code) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 2}, {2, 2}, {3, 0}, {4, 0}, {5, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(*) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = o.s) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 4}, {2, 3}, {3, 0}, {4, 1}, {5, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(*) FROM tag t JOIN link l ON l.tag_id = t.id WHERE t.label = o.label) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 8}, {2, 8}, {3, 2}, {4, 0}, {5, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT COUNT(l.tag_id) FROM item i LEFT JOIN link l ON l.item_id = i.id AND l.tag_id = o.tag_id WHERE i.cat_id = 1) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 2}, {2, 1}, {3, 0}, {4, 1}, {5, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT /*+ JOIN_ORDER(l, i) HASH_JOIN(l, i) */ COUNT(*) FROM link l JOIN item i ON l.item_id = i.id WHERE i.cat_id = o.cat_id) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 4}, {2, 3}, {3, 0}, {4, 1}, {5, 0}},
+			},
+			{
+				Query:    "SELECT c.id, (SELECT GROUP_CONCAT(i.code ORDER BY i.code, i.id) FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = c.id AND l.tag_id = 1) AS codes FROM cat c ORDER BY c.id",
+				Expected: []sql.Row{{1, "a,b"}, {2, "a"}, {3, nil}, {4, nil}},
+			},
+			{
+				Query:    "SELECT c.id FROM cat c WHERE EXISTS (SELECT 1 FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = c.id AND l.tag_id = 2) ORDER BY c.id",
+				Expected: []sql.Row{{1}, {2}},
+			},
+			{
+				Query:    "SELECT c.id, x.n FROM cat c, LATERAL (SELECT COUNT(*) AS n FROM item i JOIN link l ON l.item_id = i.id WHERE i.cat_id = c.id) x ORDER BY c.id",
+				Expected: []sql.Row{{1, 4}, {2, 3}, {3, 1}, {4, 0}},
+			},
+			{
+				Query:    "SELECT o.id, (SELECT MAX(t.id) FROM link l JOIN tag t ON t.id = l.tag_id JOIN item i ON i.id = l.item_id WHERE i.cat_id = o.cat_id AND t.label = o.label) AS n FROM o ORDER BY o.id",
+				Expected: []sql.Row{{1, 2}, {2, 2}, {3, nil}, {4, nil}, {5, nil}},
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/12366
 		Name: "select all from a CTE that selects all from a table",
 		SetUpScript: []string{
