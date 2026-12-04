@@ -340,6 +340,11 @@ func (a *Arithmetic) Eval(ctx *sql.Context, row sql.Row) (interface{}, error) {
 		return nil, err
 	}
 
+	// The only times plus and minus return are a date plus or minus an interval.
+	if t, ok := result.(time.Time); ok {
+		return types.ValidateDateArithmetic(ctx, t), nil
+	}
+
 	// Decimals must be rounded
 	if res, ok := result.(*apd.Decimal); ok {
 		if isOutermostArithmeticOp(a, a.ops) {
@@ -809,14 +814,14 @@ func plus(lval, rval interface{}) (interface{}, error) {
 	case time.Time:
 		switch r := rval.(type) {
 		case *TimeDelta:
-			return types.ValidateTime(r.Add(l)), nil
+			return r.Add(l), nil
 		case time.Time:
 			return l.Unix() + r.Unix(), nil
 		}
 	case *TimeDelta:
 		switch r := rval.(type) {
 		case time.Time:
-			return types.ValidateTime(l.Add(r)), nil
+			return l.Add(r), nil
 		}
 	}
 
@@ -888,7 +893,7 @@ func minus(lval, rval interface{}) (interface{}, error) {
 	case time.Time:
 		switch r := rval.(type) {
 		case *TimeDelta:
-			return types.ValidateTime(r.Sub(l)), nil
+			return r.Sub(l), nil
 		case time.Time:
 			return l.Unix() - r.Unix(), nil
 		}

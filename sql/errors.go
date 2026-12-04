@@ -35,6 +35,10 @@ func (err ErrInvalidJson) Error() string {
 	return fmt.Sprintf("Invalid JSON text: \"%s\"", err.Message)
 }
 
+// ERDatetimeFunctionOverflow is MySQL's warning 1441, "Datetime function: %s field overflow", for date arithmetic
+// whose result is out of range.
+const ERDatetimeFunctionOverflow = 1441
+
 var (
 	// ErrSyntaxError is returned when a syntax error in vitess is encountered.
 	ErrSyntaxError = errors.NewKind("%s")
