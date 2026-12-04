@@ -804,6 +804,60 @@ AND id NOT IN (SELECT item_id FROM tags WHERE tag = 'x')`,
 			},
 		},
 	},
+	{
+		Name:    "common table expression defined by VALUES",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(10))",
+			"INSERT INTO t VALUES (1, 'one'), (2, 'two'), (3, 'three')",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "WITH c (a, b) AS (VALUES ROW(1, 2), ROW(3, 4)) SELECT * FROM c ORDER BY a",
+				Expected: []sql.Row{{1, 2}, {3, 4}},
+			},
+			{
+				Query:    "WITH c (a, b) AS (VALUES ROW(1, 2), ROW(3, 4)) SELECT b, a FROM c ORDER BY a",
+				Expected: []sql.Row{{2, 1}, {4, 3}},
+			},
+			{
+				Query:    "WITH c AS (VALUES ROW(1, 2)) SELECT column_1, column_0 FROM c",
+				Expected: []sql.Row{{2, 1}},
+			},
+			{
+				Query:    "WITH c (a, b) AS (VALUES ROW(1, 2), ROW(3, 4)) SELECT a FROM c WHERE b > 2",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "WITH c (x, y) AS (VALUES ROW(1, 'a'), ROW(3, 'c')) SELECT t.v, c.y FROM c JOIN t ON c.x = t.id ORDER BY t.id",
+				Expected: []sql.Row{{"one", "a"}, {"three", "c"}},
+			},
+			{
+				Query:    "WITH c (a, b) AS (VALUES ROW(1, 2)), d AS (SELECT b, a FROM c) SELECT * FROM d",
+				Expected: []sql.Row{{2, 1}},
+			},
+			{
+				Query:    "WITH RECURSIVE c (a) AS (VALUES ROW(5)) SELECT * FROM c",
+				Expected: []sql.Row{{5}},
+			},
+			{
+				Query:    "SELECT * FROM (WITH c (a) AS (VALUES ROW(7)) SELECT a FROM c) x",
+				Expected: []sql.Row{{7}},
+			},
+			{
+				Query:    "SELECT id FROM t WHERE id IN (WITH c (a) AS (VALUES ROW(1), ROW(3)) SELECT a FROM c) ORDER BY id",
+				Expected: []sql.Row{{1}, {3}},
+			},
+			{
+				Query:       "WITH c (a, b, z) AS (VALUES ROW(1, 2)) SELECT * FROM c",
+				ExpectedErr: sql.ErrColumnCountMismatch,
+			},
+			{
+				Query:       "WITH c (a) AS (VALUES ROW(1), ROW(2, 3)) SELECT * FROM c",
+				ExpectedErr: sql.ErrColValCountMismatch,
+			},
+		},
+	},
 }
 
 // SQLLogicSubqueryTests is a list of all the logic tests that are run against the sql engine.
