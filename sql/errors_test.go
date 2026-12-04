@@ -29,6 +29,8 @@ func TestSQLErrorCast(t *testing.T) {
 		{nil, mysql.ERUnknownError, ""},
 		{ErrGeneratedColumnValue.New("g", "t0"), 3105, "HY000"},
 		{ErrNonUpdatableTable.New("p", "UPDATE"), mysql.ERNonUpdateableTable, mysql.SSUnknownSQLState},
+		{ErrUnresolvedTableLock.New("t"), 3568, "HY000"},
+		{ErrDuplicateTableLock.New("t"), 3569, "HY000"},
 		{err: ErrUnsupportedPreparedStatement.New(), code: 1295, sqlState: "HY000"},
 		{ErrSyntaxError.New("syntax error"), mysql.ERParseError, mysql.SSClientError},
 		{ErrStarUnsupported.New(), mysql.ERParseError, mysql.SSClientError},

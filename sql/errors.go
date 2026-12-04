@@ -1142,7 +1142,11 @@ var (
 	ErrDataTruncatedForColumn = newMySQLKind("Data truncated for column '%s'", mysql.ERWarnDataTruncated, "01000")
 
 	// ErrUnresolvedTableLock is returned when a FOR UPDATE OF clause references a table that doesn't exist in the query context.
-	ErrUnresolvedTableLock = errors.NewKind("unresolved table name `%s` in locking clause.")
+	ErrUnresolvedTableLock = newMySQLKind("unresolved table name `%s` in locking clause.", mysql.ErrUnresolvedTableLock, "HY000")
+
+	// ErrDuplicateTableLock is returned when a table is locked by more than one locking clause, such as in
+	// FOR UPDATE FOR SHARE.
+	ErrDuplicateTableLock = newMySQLKind("table `%s` appears in multiple locking clauses.", mysql.ErrDuplicateTableLock, "HY000")
 
 	// ErrBase64DecodeError is returned when decoding a base64 string fails.
 	ErrBase64DecodeError = errors.NewKind("Decoding of base64 string failed")
