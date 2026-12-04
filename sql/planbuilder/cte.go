@@ -44,12 +44,19 @@ func (b *Builder) buildWith(inScope *scope, with *ast.With) (outScope *scope) {
 
 	for _, cte := range with.Ctes {
 		ate := cte.AliasedTableExpr
-		sq, ok := ate.Expr.(*ast.Subquery)
-		if !ok {
+		cteName := strings.ToLower(ate.As.String())
+		var sq *ast.Subquery
+		switch e := ate.Expr.(type) {
+		case *ast.Subquery:
+			sq = e
+		case *ast.ValuesStatement:
+			// WITH c AS (VALUES ROW(...), ...) can't refer to itself, so it's built like a non-recursive CTE.
+			inScope.addCte(cteName, b.buildCte(outScope, ate, cteName, columnsToStrings(cte.Columns)))
+			continue
+		default:
 			b.handleErr(sql.ErrUnsupportedFeature.New(fmt.Sprintf("Unsupported type of common table expression %T", ate.Expr)))
 		}
 
-		cteName := strings.ToLower(ate.As.String())
 		var cteScope *scope
 		if with.Recursive {
 			switch n := sq.Select.(type) {
@@ -80,6 +87,10 @@ func (b *Builder) buildCte(inScope *scope, e ast.TableExpr, name string, columns
 	switch n := cteScope.node.(type) {
 	case *plan.SubqueryAlias:
 		cteScope.node = n.WithColumnNames(columns)
+	case *plan.ValueDerivedTable:
+		if len(columns) > 0 {
+			cteScope.node = n.WithColumNames(columns)
+		}
 	}
 	return cteScope
 }
