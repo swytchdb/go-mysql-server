@@ -172,13 +172,13 @@ var DeleteJoinTests = []WriteQueryTest{
 	},
 	{
 		WriteQuery:          "DELETE mytable, tabletest FROM mytable join tabletest where mytable.i=tabletest.i;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(3)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(6)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{0, 0}},
 	},
 	{
 		WriteQuery:          "DELETE MYTABLE, TABLETEST FROM mytable join tabletest where mytable.i=tabletest.i;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(3)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(6)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{0, 0}},
 	},
@@ -208,7 +208,7 @@ var DeleteJoinTests = []WriteQueryTest{
 	},
 	{
 		WriteQuery:          "DELETE FROM mytable, tabletest USING mytable inner join tabletest on mytable.i=tabletest.i;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(3)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(6)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{0, 0}},
 	},
@@ -220,13 +220,13 @@ var DeleteJoinTests = []WriteQueryTest{
 	},
 	{
 		WriteQuery:          "DELETE mytable, tabletest FROM mytable join tabletest where mytable.i=tabletest.i and mytable.i = 2;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(1)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(2)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{2, 2}},
 	},
 	{
 		WriteQuery:          "DELETE tabletest, mytable FROM mytable join tabletest where mytable.i=tabletest.i and mytable.i = 2;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(1)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(2)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{2, 2}},
 	},
@@ -244,7 +244,7 @@ var DeleteJoinTests = []WriteQueryTest{
 	},
 	{
 		WriteQuery:          "with t (n) as (select (1) from dual) delete mytable, tabletest from mytable join tabletest where mytable.i=tabletest.i and mytable.i in (select n from t)",
-		ExpectedWriteResult: []sql.Row{{types.OkResult{RowsAffected: 1}}},
+		ExpectedWriteResult: []sql.Row{{types.OkResult{RowsAffected: 2}}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{2, 2}},
 	},
@@ -258,7 +258,7 @@ var DeleteJoinTests = []WriteQueryTest{
 	{
 		// Multiple target tables, join with table function
 		WriteQuery:          "DELETE mytable, tabletest FROM mytable join tabletest on mytable.i=tabletest.i join JSON_TABLE('[{\"x\": 1},{\"x\": 2}]', '$[*]' COLUMNS (x INT PATH '$.x')) as jt on jt.x=mytable.i;",
-		ExpectedWriteResult: []sql.Row{{types.NewOkResult(2)}},
+		ExpectedWriteResult: []sql.Row{{types.NewOkResult(4)}},
 		SelectQuery:         "SELECT (select count(*) FROM mytable), (SELECT count(*) from tabletest);",
 		ExpectedSelect:      []sql.Row{{1, 1}},
 	},
@@ -370,6 +370,119 @@ var DeleteErrorTests = []ScriptTest{
 
 // DeleteScriptTests contains self-contained delete script tests.
 var DeleteScriptTests = []ScriptTest{
+	{
+		// A target row that appears in several rows of the join is deleted, and counted, once, as in MySQL.
+		Name:    "delete from join deletes and counts each target row once",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"create table a (id int primary key)",
+			"create table b (id int primary key, a_id int)",
+			"create table c (id int primary key)",
+			"insert into a values (1), (2), (3)",
+			"insert into b values (10, 1), (11, 1), (12, 2)",
+			"insert into c values (100), (101), (102), (103)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "start transaction",
+				Expected: []sql.Row{},
+			},
+			{
+				// each row of a joins every row of c
+				Query:    "delete a from a, c where a.id < 3",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "select id from a",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "rollback",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "start transaction",
+				Expected: []sql.Row{},
+			},
+			{
+				// a row 1 joins two rows of b
+				Query:    "delete a from a join b on b.a_id = a.id",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "select id from a",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "rollback",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "start transaction",
+				Expected: []sql.Row{},
+			},
+			{
+				// counts the rows deleted from both tables: 2 from a, 3 from b
+				Query:    "delete a, b from a join b on b.a_id = a.id",
+				Expected: []sql.Row{{types.NewOkResult(5)}},
+			},
+			{
+				Query:    "select (select count(*) from a), (select count(*) from b)",
+				Expected: []sql.Row{{1, 0}},
+			},
+			{
+				Query:    "rollback",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "start transaction",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "delete a, b from a join b on b.a_id = a.id join c",
+				Expected: []sql.Row{{types.NewOkResult(5)}},
+			},
+			{
+				Query:    "select (select count(*) from a), (select count(*) from b)",
+				Expected: []sql.Row{{1, 0}},
+			},
+			{
+				Query:    "rollback",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "delete from a using a, c where a.id < 3",
+				Expected: []sql.Row{{types.NewOkResult(2)}},
+			},
+			{
+				Query:    "select id from a",
+				Expected: []sql.Row{{3}},
+			},
+		},
+	},
+	{
+		// A parent row repeated by the join is counted once, and its ON DELETE action leaves the expected children.
+		Name:    "delete from join with foreign key action counts each deleted row once",
+		Dialect: "mysql",
+		SetUpScript: []string{
+			"create table parent (id int primary key)",
+			"create table child (id int primary key, parent_id int, foreign key (parent_id) references parent (id) on delete set null)",
+			"create table fanout (id int primary key)",
+			"insert into parent values (1), (2)",
+			"insert into child values (10, 1), (11, 1), (12, 2)",
+			"insert into fanout values (1), (2), (3)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "delete parent from parent, fanout where parent.id = 1",
+				Expected: []sql.Row{{types.NewOkResult(1)}},
+			},
+			{
+				Query:    "select id, parent_id from child order by id",
+				Expected: []sql.Row{{10, nil}, {11, nil}, {12, 2}},
+			},
+		},
+	},
 	{
 		Name: "delete with in clause",
 		SetUpScript: []string{

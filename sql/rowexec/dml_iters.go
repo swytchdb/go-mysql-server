@@ -586,11 +586,14 @@ func (u *updateJoinRowHandler) RowsMatched() int64 {
 }
 
 type deleteRowHandler struct {
+	iter         *deleteIter
 	rowsAffected int
 }
 
+// handleRowUpdate counts the target rows deleted for |row|, which may be more than one when deleting from several
+// tables.
 func (u *deleteRowHandler) handleRowUpdate(ctx *sql.Context, row sql.Row) error {
-	u.rowsAffected++
+	u.rowsAffected += u.iter.rowsDeleted
 	return nil
 }
 
@@ -648,7 +651,7 @@ func getRowHandler(countMode updateRowCountMode, iter sql.RowIter) accumulatorRo
 			lastInsertIdGetter: i.getAutoIncVal,
 		}
 	case *deleteIter:
-		return &deleteRowHandler{}
+		return &deleteRowHandler{iter: i}
 	default:
 		return nil
 	}
