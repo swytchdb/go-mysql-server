@@ -27,6 +27,7 @@ func TestSQLErrorCast(t *testing.T) {
 		{nil, mysql.ERUnknownError, ""},
 		{ErrGeneratedColumnValue.New("g", "t0"), 3105, "HY000"},
 		{err: ErrUnsupportedPreparedStatement.New(), code: 1295, sqlState: "HY000"},
+		{err: ErrIncorrectArguments.New("nth_value"), code: 1210, sqlState: "HY000"},
 	}
 
 	for _, test := range tests {
