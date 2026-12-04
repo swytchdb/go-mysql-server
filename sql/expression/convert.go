@@ -378,6 +378,16 @@ func convertValue(ctx *sql.Context, val any, castTo string, origType sql.Type, t
 	var convType sql.Type
 	var err error
 	castTo = strings.ToLower(castTo)
+	if castTo == ConvertToBinary || castTo == ConvertToChar || castTo == ConvertToNChar {
+		// As a string, a BIT(N) value is its ceil(N/8) bytes, most significant first, not its decimal digits.
+		if bitType, ok := origType.(types.BitType); ok {
+			val, err = bitValueBytes(ctx, bitType, val)
+			if err != nil {
+				return nil, err
+			}
+			origType = types.LongBlob
+		}
+	}
 	switch castTo {
 	case ConvertToBinary:
 		val, _, err = types.TypeAwareConversion(ctx, val, origType, types.LongBlob)
@@ -542,4 +552,23 @@ func createConvertedDecimalType(length, scale int) (sql.DecimalType, error) {
 		return dt, nil
 	}
 	return types.InternalDecimalType, nil
+}
+
+// bitValueBytes returns |val|, a value of |bitType|, as a string: ceil(N/8) bytes for a BIT(N), most significant first.
+func bitValueBytes(ctx *sql.Context, bitType types.BitType, val any) ([]byte, error) {
+	converted, _, err := bitType.Convert(ctx, val)
+	if err != nil {
+		return nil, err
+	}
+	bits, ok := converted.(uint64)
+	if !ok {
+		return nil, sql.ErrInvalidType.New(val)
+	}
+	numBytes := (int(bitType.NumberOfBits()) + 7) / 8
+	b := make([]byte, numBytes)
+	for i := numBytes - 1; i >= 0; i-- {
+		b[i] = byte(bits)
+		bits >>= 8
+	}
+	return b, nil
 }
