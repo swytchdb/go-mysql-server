@@ -4134,6 +4134,22 @@ var FunctionQueryTests = []QueryTest{
 		Expected: []sql.Row{{time.Date(2018, time.May, 1, 0, 0, 0, 0, time.UTC)}},
 	},
 	{
+		Query:    "SELECT '2018-05-02' + INTERVAL NULL DAY",
+		Expected: []sql.Row{{nil}},
+	},
+	{
+		Query:    "SELECT '2018-05-02' - INTERVAL NULL SECOND",
+		Expected: []sql.Row{{nil}},
+	},
+	{
+		Query:    "SELECT INTERVAL NULL MONTH + '2018-05-02'",
+		Expected: []sql.Row{{nil}},
+	},
+	{
+		Query:    "SELECT DATE('2018-05-02') - INTERVAL n DAY FROM (SELECT 1 AS n UNION ALL SELECT NULL) t ORDER BY 1",
+		Expected: []sql.Row{{nil}, {time.Date(2018, time.May, 1, 0, 0, 0, 0, time.UTC)}},
+	},
+	{
 		Query:    "SELECT CONVERT('9999-12-31 23:59:59', DATETIME)",
 		Expected: []sql.Row{{time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)}},
 	},
