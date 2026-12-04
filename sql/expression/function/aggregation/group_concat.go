@@ -41,7 +41,6 @@ type GroupConcat struct {
 var _ sql.FunctionExpression = &GroupConcat{}
 var _ sql.Aggregation = &GroupConcat{}
 var _ sql.WindowAdaptableExpression = (*GroupConcat)(nil)
-var _ sql.OrderedAggregation = (*GroupConcat)(nil)
 
 func NewEmptyGroupConcat(ctx *sql.Context) sql.Expression {
 	return &GroupConcat{}
@@ -92,12 +91,10 @@ func (g *GroupConcat) Window() *sql.WindowDefinition {
 
 // NewBuffer creates a new buffer for the aggregation.
 func (g *GroupConcat) NewBuffer(ctx *sql.Context) (sql.AggregationBuffer, error) {
-	var rows []sql.Row
-	distinctSet := make(map[string]bool)
 	return &groupConcatBuffer{
 		gc:          g,
-		distinctSet: distinctSet,
-		rows:        rows,
+		distinctSet: make(map[string]bool),
+		sorter:      g.newSorter(ctx),
 	}, nil
 }
 
@@ -249,15 +246,78 @@ func (g *GroupConcat) WithChildren(ctx *sql.Context, children ...sql.Expression)
 	return NewGroupConcat(g.distinct, g.sortConditions.FromExpressions(ctx, orderByExpr...), g.separator, children[sortFieldMarker:], g.maxLen), nil
 }
 
-// OutputExpressions implements the OrderedAggregation interface.
-func (g *GroupConcat) OutputExpressions() []sql.Expression {
-	return g.selectExprs
-}
-
 type groupConcatBuffer struct {
 	gc          *GroupConcat
 	distinctSet map[string]bool
-	rows        []sql.Row
+	sorter      *sorters.RowSorter
+	values      []groupConcatValueKey
+}
+
+// groupConcatValueKey is a value of GROUP_CONCAT and, if it has an ORDER BY clause, the sort key of the row the value
+// came from.
+type groupConcatValueKey struct {
+	key   []interface{}
+	value string
+}
+
+// newSorter returns a sorter for the ORDER BY clause of |g|, or nil if it has none.
+func (g *GroupConcat) newSorter(ctx *sql.Context) *sorters.RowSorter {
+	if len(g.sortConditions) == 0 {
+		return nil
+	}
+	return sorters.NewRowSorter(ctx, g.sortConditions)
+}
+
+// valueKey pairs |value| with the sort key of |row|, the row it came from. The sort key is evaluated against |row|
+// itself, like the GROUP_CONCAT arguments, so expressions in the ORDER BY clause see the same row as the arguments.
+func valueKey(sorter *sorters.RowSorter, row sql.Row, value string) (groupConcatValueKey, error) {
+	if sorter == nil {
+		return groupConcatValueKey{value: value}, nil
+	}
+	key := sorter.EvalKey(row)
+	if err := sorter.GetError(); err != nil {
+		return groupConcatValueKey{}, err
+	}
+	return groupConcatValueKey{key: key, value: value}, nil
+}
+
+// concat sorts |values| by their keys, if |sorter| isn't nil, and joins them with the separator of |g|, truncated to
+// its maximum length. It returns nil if there are no values.
+func (g *GroupConcat) concat(sorter *sorters.RowSorter, values []groupConcatValueKey) (interface{}, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+
+	if sorter != nil {
+		sort.SliceStable(values, func(i, j int) bool {
+			return sorter.CompareKeys(values[i].key, values[j].key) < 0
+		})
+		if err := sorter.GetError(); err != nil {
+			return nil, err
+		}
+	}
+
+	sb := strings.Builder{}
+	for i, v := range values {
+		if i > 0 {
+			sb.WriteString(g.separator)
+		}
+		sb.WriteString(v.value)
+
+		// Don't allow the string to cross maxlen
+		if sb.Len() >= g.maxLen {
+			break
+		}
+	}
+
+	ret := sb.String()
+
+	// There might be a couple of character differences even if we broke early in the loop
+	if len(ret) > g.maxLen {
+		ret = ret[:g.maxLen]
+	}
+
+	return ret, nil
 }
 
 // Update implements the AggregationBuffer interface.
@@ -288,9 +348,11 @@ func (g *groupConcatBuffer) Update(ctx *sql.Context, originalRow sql.Row) error 
 		}
 	}
 
-	// Append the current value to the end of the row. We want to preserve the row's original structure
-	// for sort ordering in the final step.
-	g.rows = append(g.rows, append(originalRow, vs))
+	vk, err := valueKey(g.sorter, originalRow, vs)
+	if err != nil {
+		return err
+	}
+	g.values = append(g.values, vk)
 
 	return nil
 }
@@ -298,49 +360,7 @@ func (g *groupConcatBuffer) Update(ctx *sql.Context, originalRow sql.Row) error 
 // Eval implements the AggregationBuffer interface.
 // cc: https://dev.mysql.com/doc/refman/8.0/en/aggregate-functions.html#function_group-concat
 func (g *groupConcatBuffer) Eval(ctx *sql.Context) (interface{}, error) {
-	rows := g.rows
-
-	if len(rows) == 0 {
-		return nil, nil
-	}
-
-	// Execute the order operation if it exists.
-	if g.gc.sortConditions != nil {
-		sorter := sorters.NewRowSorterWithRows(ctx, g.gc.sortConditions, rows)
-
-		sort.Stable(sorter)
-
-		err := sorter.GetError()
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	sb := strings.Builder{}
-	for i, row := range rows {
-		lastIdx := len(row) - 1
-		if i == 0 {
-			sb.WriteString(row[lastIdx].(string))
-		} else {
-			sb.WriteString(g.gc.separator)
-			sb.WriteString(row[lastIdx].(string))
-		}
-
-		// Don't allow the string to cross maxlen
-		if sb.Len() >= g.gc.maxLen {
-			break
-		}
-	}
-
-	ret := sb.String()
-
-	// There might be a couple of character differences even if we broke early in the loop
-	if len(ret) > g.gc.maxLen {
-		ret = ret[:g.gc.maxLen]
-	}
-
-	// Add this to handle any one off errors.
-	return ret, nil
+	return g.gc.concat(g.sorter, g.values)
 }
 
 // Dispose implements the Disposable interface.

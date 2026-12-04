@@ -219,6 +219,14 @@ func TestGroupedAggFuncs(t *testing.T) {
 			Expected: sql.Row{"1,2,3,4", "1,2,3,4", "1,2,3,4,5,6"},
 		},
 		{
+			Name: "group concat ordered",
+			Agg: NewGroupConcatAgg(NewGroupConcat("", sql.SortConditions{{
+				Expr:  expression.NewGetField(1, types.Int64, "y", true),
+				Order: sql.Descending,
+			}}, ",", []sql.Expression{expression.NewGetField(1, types.LongText, "y", true)}, 1042)),
+			Expected: sql.Row{"4,3,2,1", "4,3,2,1", "6,5,4,3,2,1"},
+		},
+		{
 			Name:     "group concat float",
 			Agg:      NewGroupConcatAgg(NewGroupConcat("", nil, ",", []sql.Expression{expression.NewGetField(3, types.LongText, "x", true)}, 1042)),
 			Expected: sql.Row{"1,2,3,4", "1,2,3,4", "1,2,3,4,5,6"},
