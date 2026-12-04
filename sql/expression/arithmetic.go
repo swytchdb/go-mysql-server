@@ -602,10 +602,15 @@ func (a *Arithmetic) evalLeftRight(ctx *sql.Context, row sql.Row) (interface{}, 
 	var lval, rval interface{}
 	var err error
 
+	// EvalDelta returns a nil *TimeDelta for a NULL interval. It's only stored if it's non-nil, so that the operand
+	// is an untyped nil, which Eval treats as NULL.
 	if i, ok := a.LeftChild.(TimeDeltaExpression); ok {
-		lval, err = i.EvalDelta(ctx, row)
+		delta, err := i.EvalDelta(ctx, row)
 		if err != nil {
 			return nil, nil, err
+		}
+		if delta != nil {
+			lval = delta
 		}
 	} else {
 		lval, err = a.LeftChild.Eval(ctx, row)
@@ -615,9 +620,12 @@ func (a *Arithmetic) evalLeftRight(ctx *sql.Context, row sql.Row) (interface{}, 
 	}
 
 	if i, ok := a.RightChild.(TimeDeltaExpression); ok {
-		rval, err = i.EvalDelta(ctx, row)
+		delta, err := i.EvalDelta(ctx, row)
 		if err != nil {
 			return nil, nil, err
+		}
+		if delta != nil {
+			rval = delta
 		}
 	} else {
 		rval, err = a.RightChild.Eval(ctx, row)
