@@ -148,16 +148,55 @@ func (d *BaseDatabase) putTable(t *Table) {
 	panic(fmt.Sprintf("table %s not found", t.name))
 }
 
+// GetTableNames implements sql.Database. Like MySQL, it doesn't list the tables that back FULLTEXT indexes, though
+// GetTableInsensitive still finds them.
 func (d *BaseDatabase) GetTableNames(ctx *sql.Context) ([]string, error) {
-	d.tablesMu.RLock()
-	defer d.tablesMu.RUnlock()
+	tables := d.Tables()
+	fullTextTables := fullTextTableNames(ctx, tables)
 
-	tblNames := make([]string, 0, len(d.tables))
-	for k := range d.tables {
+	tblNames := make([]string, 0, len(tables))
+	for k := range tables {
+		if _, ok := fullTextTables[strings.ToLower(k)]; ok {
+			continue
+		}
 		tblNames = append(tblNames, k)
 	}
 
 	return tblNames, nil
+}
+
+// fullTextTableNames returns the lower-cased names of the tables that back the FULLTEXT indexes of |tables|, as this
+// session sees them.
+func fullTextTableNames(ctx *sql.Context, tables map[string]sql.Table) map[string]struct{} {
+	names := make(map[string]struct{})
+	sess, _ := ctx.Session.(*Session)
+	for _, tbl := range tables {
+		memTable, ok := tbl.(MemTable)
+		if !ok {
+			continue
+		}
+		underlying := memTable.UnderlyingTable()
+		data := underlying.data
+		if sess != nil && !memTable.IgnoreSessionData() {
+			if sessData, ok := sess.tables[key(data)]; ok {
+				data = sessData
+			}
+		}
+		if data.fullTextConfigTableName == "" {
+			continue
+		}
+		names[strings.ToLower(data.fullTextConfigTableName)] = struct{}{}
+		for _, idx := range data.indexes {
+			memIdx, ok := idx.(*Index)
+			if !ok || !memIdx.IsFullText() {
+				continue
+			}
+			for _, name := range []string{memIdx.PositionTableName, memIdx.DocCountTableName, memIdx.GlobalCountTableName, memIdx.RowCountTableName} {
+				names[strings.ToLower(name)] = struct{}{}
+			}
+		}
+	}
+	return names
 }
 
 // GenerateIndexName implements the sql.IndexNameGenerator interface.

@@ -22,6 +22,57 @@ import (
 
 var FulltextTests = []ScriptTest{
 	{
+		// Like MySQL, the tables that back a FULLTEXT index aren't listed as tables of the database.
+		Name: "FULLTEXT index tables aren't listed",
+		SetUpScript: []string{
+			"CREATE TABLE doc (id INT PRIMARY KEY, title VARCHAR(100), body TEXT, FULLTEXT ft_body (body));",
+			"CREATE TABLE other (id INT PRIMARY KEY);",
+			"INSERT INTO doc VALUES (1, 'one', 'alpha beta'), (2, 'two', 'gamma delta');",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SHOW TABLES;",
+				Expected: []sql.Row{{"doc"}, {"other"}},
+			},
+			{
+				Query:    "SHOW FULL TABLES;",
+				Expected: []sql.Row{{"doc", "BASE TABLE"}, {"other", "BASE TABLE"}},
+			},
+			{
+				Query:    "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY 1;",
+				Expected: []sql.Row{{"doc"}, {"other"}},
+			},
+			{
+				Query:    "SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY 1;",
+				Expected: []sql.Row{{"doc"}, {"other"}},
+			},
+			{
+				Query:    "SELECT id FROM doc WHERE MATCH(body) AGAINST ('gamma');",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "ALTER TABLE doc ADD FULLTEXT ft_title (title);",
+				Expected: []sql.Row{{types.NewOkResult(0)}},
+			},
+			{
+				Query:    "SHOW TABLES;",
+				Expected: []sql.Row{{"doc"}, {"other"}},
+			},
+			{
+				Query:    "SELECT id FROM doc WHERE MATCH(title) AGAINST ('one');",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "ALTER TABLE doc DROP INDEX ft_body;",
+				Expected: []sql.Row{{types.NewOkResult(0)}},
+			},
+			{
+				Query:    "SHOW TABLES;",
+				Expected: []sql.Row{{"doc"}, {"other"}},
+			},
+		},
+	},
+	{
 		Name: "Basic matching 1 PK",
 		SetUpScript: []string{
 			"CREATE TABLE test (pk BIGINT UNSIGNED PRIMARY KEY, v1 VARCHAR(200), v2 VARCHAR(200), FULLTEXT idx (v1, v2));",
