@@ -1306,8 +1306,22 @@ func CastSQLError(err error) *mysql.SQLError {
 		code = mysql.EREventEndsBeforeStarts
 	case ErrInvalidValue.Is(err):
 		code = mysql.ERTruncatedWrongValueForField
-	case ErrUnknownColumn.Is(err):
+	case ErrUnknownColumn.Is(err), ErrColumnNotFound.Is(err), ErrTableColumnNotFound.Is(err):
 		code = mysql.ERBadFieldError
+	case ErrTableAlreadyExists.Is(err):
+		code = mysql.ERTableExists
+	case ErrDuplicateColumn.Is(err):
+		code = mysql.ERDupFieldName
+	case ErrInsertIntoMismatchValueCount.Is(err):
+		code = mysql.ERWrongValueCountOnRow
+	case ErrFunctionNotFound.Is(err):
+		code = mysql.ERSPDoesNotExist
+	case ErrUnknownSystemVariable.Is(err):
+		code = mysql.ERUnknownSystemVariable
+	case ErrInvalidSystemVariableValue.Is(err):
+		code = mysql.ERWrongValueForVar
+	case ErrSyntaxError.Is(err):
+		code = mysql.ERParseError
 	case ErrColumnSpecifiedTwice.Is(err):
 		code = mysql.ERFieldSpecifiedTwice
 	case ErrLockDeadlock.Is(err):
