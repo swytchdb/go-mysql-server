@@ -16,7 +16,6 @@ package memory
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -33,10 +32,14 @@ import (
 // freely as needed for different views on a table (column projections, index lookups, filters, etc.) but the
 // storage of underlying data lives here.
 type TableData struct {
-	indexes                 map[string]sql.Index
-	fkColl                  *ForeignKeyCollection
-	secondaryIndexStorage   map[indexName][]sql.Row
-	partitions              map[string][]sql.Row
+	indexes map[string]sql.Index
+	fkColl  *ForeignKeyCollection
+	// rows holds the table's rows in primary key order (see ordered_storage.go).
+	rows *orderedTree
+	// partCounts holds the number of rows in each partition, indexed like partitionKeys.
+	partCounts []int
+	// indexStorage holds an ordered tree for each secondary index, keyed by lowercase index ID.
+	indexStorage            map[indexName]*orderedTree
 	fullTextConfigTableName string
 	tableName               string
 	comment                 string
@@ -52,13 +55,6 @@ type TableData struct {
 
 type indexName string
 
-// primaryRowLocation is a special marker element in index storage rows containing the partition and index of the row
-// in the primary storage.
-type primaryRowLocation struct {
-	partition string
-	idx       int
-}
-
 // Table returns a table with this data
 func (td TableData) Table(database *BaseDatabase) *Table {
 	return &Table{
@@ -73,28 +69,13 @@ func (td TableData) copy() *TableData {
 	pkSch := sql.NewPrimaryKeySchema(sch, td.schema.PkOrdinals...)
 	td.schema = pkSch
 
-	parts := make(map[string][]sql.Row, len(td.partitions))
-	for k, v := range td.partitions {
-		data := make([]sql.Row, len(v))
-		copy(data, v)
-		parts[k] = data
-	}
-
 	keys := make([][]byte, len(td.partitionKeys))
 	for i := range td.partitionKeys {
 		keys[i] = make([]byte, len(td.partitionKeys[i]))
 		copy(keys[i], td.partitionKeys[i])
 	}
-
-	idxStorage := make(map[indexName][]sql.Row, len(td.secondaryIndexStorage))
-	for k, v := range td.secondaryIndexStorage {
-		data := make([]sql.Row, len(v))
-		copy(data, v)
-		idxStorage[k] = data
-	}
-	td.secondaryIndexStorage = idxStorage
-
-	td.partitionKeys, td.partitions = keys, parts
+	td.partitionKeys = keys
+	td.cloneStorage()
 
 	if td.checks != nil {
 		checks := make([]sql.CheckDefinition, len(td.checks))
@@ -149,21 +130,17 @@ func (td TableData) partition(ctx *sql.Context, row sql.Row) (int, error) {
 
 func (td *TableData) truncate(ctx *sql.Context, schema sql.PrimaryKeySchema, renames ...sql.ColumnRename) *TableData {
 	var keys [][]byte
-	var partitions = map[string][]sql.Row{}
 	numParts := len(td.partitionKeys)
 
 	for i := 0; i < numParts; i++ {
-		key := strconv.Itoa(i)
-		keys = append(keys, []byte(key))
-		partitions[key] = []sql.Row{}
+		keys = append(keys, []byte(strconv.Itoa(i)))
 	}
 
 	td.partitionKeys = keys
-	td.partitions = partitions
 	td.schema = schema
 
 	td.indexes = rewriteIndexes(ctx, td.indexes, schema, renames...)
-	td.secondaryIndexStorage = make(map[indexName][]sql.Row)
+	td.initStorage()
 
 	td.autoIncVal = 0
 	if schema.HasAutoIncrement() {
@@ -266,12 +243,7 @@ func (td *TableData) toStorageRow(row sql.Row) sql.Row {
 }
 
 func (td *TableData) numRows(ctx *sql.Context) (uint64, error) {
-	var count uint64
-	for _, rows := range td.partitions {
-		count += uint64(len(rows))
-	}
-
-	return count, nil
+	return uint64(td.rows.len()), nil
 }
 
 // throws an error if any two or more rows share the same |cols| values.
@@ -291,21 +263,20 @@ func (td *TableData) errIfDuplicateEntryExist(ctx *sql.Context, cols []string, i
 		return err
 	}
 	unique := make(map[uint64]struct{})
-	for _, partition := range td.partitions {
-		for _, row := range partition {
-			idxPrefixKey := projectOnRow(columnMapping, row)
-			if hasNulls(idxPrefixKey) {
-				continue
-			}
-			h, err := hash.HashOf(ctx, td.schema.Schema, idxPrefixKey)
-			if err != nil {
-				return err
-			}
-			if _, ok := unique[h]; ok {
-				return sql.NewUniqueKeyErr(formatRow(row, columnMapping), false, nil)
-			}
-			unique[h] = struct{}{}
+	for _, r := range td.storedRows() {
+		row := r.row
+		idxPrefixKey := projectOnRow(columnMapping, row)
+		if hasNulls(idxPrefixKey) {
+			continue
 		}
+		h, err := hash.HashOf(ctx, td.schema.Schema, idxPrefixKey)
+		if err != nil {
+			return err
+		}
+		if _, ok := unique[h]; ok {
+			return sql.NewUniqueKeyErr(formatRow(row, columnMapping), false, nil)
+		}
+		unique[h] = struct{}{}
 	}
 	return nil
 }
@@ -386,77 +357,6 @@ func (td *TableData) indexColsForTableEditor() ([][]int, [][]uint16, []string) {
 	return uniqIdxCols, prefixLengths, idxNames
 }
 
-// Sorts the rows in the partitions of the table to be in primary key order.
-func (td *TableData) sortRows(ctx *sql.Context) {
-	var pk []pkfield
-	for _, column := range td.schema.Schema {
-		if column.PrimaryKey {
-			idx, col := td.getColumnOrdinal(column.Name)
-			pk = append(pk, pkfield{i: idx, c: col})
-		}
-	}
-
-	var flattenedRows []partitionRow
-	for _, k := range td.partitionKeys {
-		p := td.partitions[string(k)]
-		for i := 0; i < len(p); i++ {
-			flattenedRows = append(flattenedRows, partitionRow{string(k), i})
-		}
-	}
-
-	sort.Sort(partitionssort{
-		pk:      pk,
-		ps:      td.partitions,
-		allRows: flattenedRows,
-		indexes: td.secondaryIndexStorage,
-		ctx:     ctx,
-	})
-
-	td.sortSecondaryIndexes(ctx)
-}
-
-func (td *TableData) sortSecondaryIndexes(ctx *sql.Context) {
-	for idxName, idxStorage := range td.secondaryIndexStorage {
-		idx := td.indexes[strings.ToLower(string(idxName))].(*Index)
-		fieldIndexes := idx.columnIndexes(td.schema.Schema)
-		types := make([]sql.Type, len(fieldIndexes))
-		for i, idx := range fieldIndexes {
-			types[i] = td.schema.Schema[idx].Type
-		}
-		sort.SliceStable(idxStorage, func(i, j int) bool {
-			for t, typ := range types {
-				var colOrder sql.IndexColumnOrder
-				if t < len(idx.ColOrders) {
-					colOrder = idx.ColOrders[t]
-				}
-				left := idxStorage[i][t]
-				right := idxStorage[j][t]
-
-				// Compare doesn't handle nil values, so we need to handle that case. Nils sort before other values
-				// unless the column stores them last
-				if left == nil {
-					if right == nil {
-						continue
-					} else {
-						return !colOrder.NullsLast
-					}
-				} else if right == nil {
-					return colOrder.NullsLast
-				}
-
-				compare, err := typ.Compare(ctx, left, right)
-				if err != nil {
-					panic(err)
-				}
-				if compare != 0 {
-					return (compare < 0) != colOrder.Descending
-				}
-			}
-			return false
-		})
-	}
-}
-
 func (td TableData) virtualColIndexes() []int {
 	var indexes []int
 	for i, col := range td.schema.Schema {
@@ -467,26 +367,27 @@ func (td TableData) virtualColIndexes() []int {
 	return indexes
 }
 
+// insertValueInRows adds a value for the new column at |colIdx|, its position in the schema, to every row. The schema
+// must already include the column.
 func insertValueInRows(ctx *sql.Context, data *TableData, colIdx int, colDefault *sql.ColumnDefaultValue) error {
-	for k, p := range data.partitions {
-		newP := make([]sql.Row, len(p))
-		for i, row := range p {
-			var newRow sql.Row
-			newRow = append(newRow, row[:colIdx]...)
-			newRow = append(newRow, nil)
-			newRow = append(newRow, row[colIdx:]...)
-			var err error
-			if !data.schema.Schema[colIdx].Nullable && colDefault == nil {
-				newRow[colIdx] = data.schema.Schema[colIdx].Type.Zero()
-			} else {
-				newRow[colIdx], err = colDefault.Eval(ctx, newRow)
-				if err != nil {
-					return err
-				}
+	oldRows := data.storedRows()
+	newRows := make([]*storedRow, len(oldRows))
+	for i, r := range oldRows {
+		row := r.row
+		var newRow sql.Row
+		newRow = append(newRow, row[:colIdx]...)
+		newRow = append(newRow, nil)
+		newRow = append(newRow, row[colIdx:]...)
+		var err error
+		if !data.schema.Schema[colIdx].Nullable && colDefault == nil {
+			newRow[colIdx] = data.schema.Schema[colIdx].Type.Zero()
+		} else {
+			newRow[colIdx], err = colDefault.Eval(ctx, newRow)
+			if err != nil {
+				return err
 			}
-			newP[i] = newRow
 		}
-		data.partitions[k] = newP
+		newRows[i] = &storedRow{row: newRow, part: r.part, seq: r.seq}
 	}
-	return nil
+	return data.rebuildStorage(newRows)
 }

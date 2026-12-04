@@ -168,29 +168,6 @@ func (idx *Index) CoversColumns(cols []string) bool {
 	return true
 }
 
-func (idx *Index) rowToIndexStorage(row sql.Row, partitionName string, rowIdx int) (sql.Row, error) {
-	if idx.Name == "PRIMARY" {
-		return row, nil
-	}
-
-	exprs := idx.ExtendedExprs()
-	newRow := make(sql.Row, len(exprs)+1)
-	for i, expr := range exprs {
-		var err error
-		newRow[i], err = expr.Eval(nil, row)
-		if err != nil {
-			return nil, err
-		}
-	}
-	// The final element of the row is the location of the row in the primary table storage slice.
-	newRow[len(exprs)] = primaryRowLocation{
-		partition: partitionName,
-		idx:       rowIdx,
-	}
-
-	return newRow, nil
-}
-
 func (idx *Index) rangeFilterExpr(ctx *sql.Context, ranges ...sql.MySQLRange) (sql.Expression, error) {
 	if idx.CommentStr == CommentPreventingIndexBuilding {
 		return nil, nil
