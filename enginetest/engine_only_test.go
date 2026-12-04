@@ -101,6 +101,10 @@ func TestNoDatabaseSelected(t *testing.T) {
 	enginetest.TestNoDatabaseSelected(t, enginetest.NewDefaultMemoryHarness())
 }
 
+func TestViewsWithoutCurrentDatabase(t *testing.T) {
+	enginetest.TestViewsWithoutCurrentDatabase(t, enginetest.NewDefaultMemoryHarness())
+}
+
 func TestTracing(t *testing.T) {
 	harness := enginetest.NewDefaultMemoryHarness()
 	if harness.IsUsingServer() {

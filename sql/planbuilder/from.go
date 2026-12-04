@@ -1081,7 +1081,9 @@ func (b *Builder) resolveView(name string, database sql.Database, asOf interface
 // bindOnlyWithDatabase sets the current database to given database before binding and sets it back to the original
 // database after binding. This function is used for binding a subquery using the same database as the original query.
 func (b *Builder) bindOnlyWithDatabase(db sql.Database, stmt ast.Statement, s string) (*scope, *sql.QueryFlags, error) {
-	curDb := b.currentDb()
+	// Restore the field itself: currentDb() would fail if the session has no current database, and the field is
+	// resolved again when it is next needed.
+	curDb := b.currentDatabase
 	defer func() {
 		b.currentDatabase = curDb
 	}()

@@ -85,6 +85,8 @@ func viewsRowIter(ctx *Context, catalog Catalog) (RowIter, error) {
 			// TODO: figure out how auth works in this case
 			builder := planbuilder.New(ctx, catalog, nil)
 			builder.SetParserOptions(NewSqlModeFromString(view.SqlMode).ParserOptions())
+			// Unqualified names in the definition refer to the view's database.
+			builder.ViewCtx().DbName = db.Database.Name()
 			parsedView, _, _, _, err := builder.Parse(view.CreateViewStatement, nil, false)
 			if err != nil {
 				continue
