@@ -382,6 +382,10 @@ func (b *Builder) buildScalar(inScope *scope, e ast.Expr) (ex sql.Expression) {
 				b.handleErr(err)
 			}
 		}
+		if typeLength == 0 && strings.EqualFold(v.Type.Type, expression.ConvertToDecimal) {
+			// DECIMAL without a precision, or with a precision of 0, is DECIMAL(10), as in MySQL.
+			typeLength = defaultCastDecimalPrecision
+		}
 		expr := b.buildScalar(inScope, v.Expr)
 		ret, err := b.f.buildConvert(b.ctx, expr, v.Type.Type, typeLength, typeScale, v.Type.Length != nil, true)
 		if err != nil {
@@ -827,6 +831,9 @@ func inListOperand(e ast.Expr) ast.Expr {
 	}
 	return e
 }
+
+// defaultCastDecimalPrecision is the precision of DECIMAL in CAST and CONVERT when none is given.
+const defaultCastDecimalPrecision = 10
 
 func (b *Builder) buildComparison(inScope *scope, c *ast.ComparisonExpr) sql.Expression {
 	left := b.buildScalar(inScope, c.Left)

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cockroachdb/apd/v3"
 	"github.com/dolthub/vitess/go/mysql"
 	"github.com/dolthub/vitess/go/sqltypes"
 	"gopkg.in/src-d/go-errors.v1"
@@ -487,8 +488,11 @@ func convertValue(ctx *sql.Context, val any, castTo string, origType sql.Type, t
 		return nil, nil
 	}
 
-	var inRange sql.ConvertInRange
-	val, inRange, err = types.TypeAwareConversion(ctx, val, origType, convType)
+	converted, inRange, err := types.TypeAwareConversion(ctx, val, origType, convType)
+	if dt, ok := convType.(sql.DecimalType); ok && types.ErrConvertToDecimalLimit.Is(err) {
+		return clampToDecimalRange(ctx, val, origType, dt)
+	}
+	val = converted
 	if err != nil {
 		if !sql.ErrTruncatedIncorrect.Is(err) {
 			return convType.Zero(), nil
@@ -499,6 +503,32 @@ func convertValue(ctx *sql.Context, val any, castTo string, origType sql.Type, t
 		ctx.Warn(1105, "Cast to unsigned converted negative integer to its positive complement")
 	}
 	return val, nil
+}
+
+// clampToDecimalRange returns the largest value of |dt| with the sign of |val|, which is outside |dt|'s range, and
+// warns that it is out of range, as MySQL does for CAST(... AS DECIMAL(M,D)).
+func clampToDecimalRange(ctx *sql.Context, val any, origType sql.Type, dt sql.DecimalType) (any, error) {
+	unbounded, _, err := types.TypeAwareConversion(ctx, val, origType, types.InternalDecimalType)
+	if err != nil {
+		return dt.Zero(), nil
+	}
+	intDigits := strings.Repeat("9", int(dt.Precision()-dt.Scale()))
+	if intDigits == "" {
+		intDigits = "0"
+	}
+	limit := intDigits
+	if dt.Scale() > 0 {
+		limit += "." + strings.Repeat("9", int(dt.Scale()))
+	}
+	if d, ok := unbounded.(*apd.Decimal); ok && d.Negative {
+		limit = "-" + limit
+	}
+	res, _, err := apd.NewFromString(limit)
+	if err != nil {
+		return nil, err
+	}
+	ctx.Warn(mysql.ERWarnDataOutOfRange, "Out of range value for CAST to DECIMAL(%d,%d)", dt.Precision(), dt.Scale())
+	return res, nil
 }
 
 // createConvertedDecimalType creates a new Decimal type with the specified |precision| and |scale|.
