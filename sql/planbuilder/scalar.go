@@ -806,9 +806,36 @@ func (b *Builder) typeExpandComparisonLiteral(left, right sql.Expression) (sql.E
 	return left, right
 }
 
+// inListOperand returns the right operand of an IN or NOT IN comparison. A list of a single subquery, as in
+// x IN ((SELECT ...)), is the subquery itself, as in MySQL: x is compared with each of its rows rather than with
+// its only row. Any further parentheses around the subquery are dropped too.
+func inListOperand(e ast.Expr) ast.Expr {
+	tuple, ok := e.(ast.ValTuple)
+	if !ok || len(tuple) != 1 {
+		return e
+	}
+	inner := tuple[0]
+	for {
+		paren, ok := inner.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		inner = paren.Expr
+	}
+	if sq, ok := inner.(*ast.Subquery); ok {
+		return sq
+	}
+	return e
+}
+
 func (b *Builder) buildComparison(inScope *scope, c *ast.ComparisonExpr) sql.Expression {
 	left := b.buildScalar(inScope, c.Left)
-	right := b.buildScalar(inScope, c.Right)
+	rightExpr := c.Right
+	switch strings.ToLower(c.Operator) {
+	case ast.InStr, ast.NotInStr:
+		rightExpr = inListOperand(rightExpr)
+	}
+	right := b.buildScalar(inScope, rightExpr)
 
 	left, right = b.typeExpandComparisonLiteral(left, right)
 
