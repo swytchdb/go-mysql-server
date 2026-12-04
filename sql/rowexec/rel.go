@@ -411,7 +411,9 @@ func (b *BaseBuilder) buildGroupBy(ctx *sql.Context, n *plan.GroupBy, row sql.Ro
 	}
 
 	var iter sql.RowIter
-	if len(n.GroupByExprs) == 0 {
+	if n.Rollup && len(n.GroupByExprs) > 0 {
+		iter = newGroupByRollupIter(ctx, n.SelectDeps, n.GroupByExprs, i)
+	} else if len(n.GroupByExprs) == 0 {
 		iter = newGroupByIter(n.SelectDeps, i)
 	} else {
 		iter = newGroupByGroupingIter(ctx, n.SelectDeps, n.GroupByExprs, i)

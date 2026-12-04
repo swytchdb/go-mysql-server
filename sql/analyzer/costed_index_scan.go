@@ -134,7 +134,8 @@ func costedIndexScans(
 // rowIterExprChecker returns a memoized predicate reporting whether any expression in the tree rooted at
 // |node| returns a RowIter rather than a scalar value (sql.RowIterExpression), e.g. a set-returning function
 // such as Postgres's unnest. Such expressions can multiply the number of output rows, so a plan containing one
-// can return more than one row even when an index lookup proves at most one source row.
+// can return more than one row even when an index lookup proves at most one source row. The predicate also reports
+// a GROUP BY ... WITH ROLLUP, which adds super-aggregate rows to its groups.
 func rowIterExprChecker(ctx *sql.Context, node sql.Node) func() bool {
 	return sync.OnceValue(func() bool {
 		found := false
@@ -144,6 +145,14 @@ func rowIterExprChecker(ctx *sql.Context, node sql.Node) func() bool {
 			}
 			return !found
 		})
+		if !found {
+			transform.Inspect(node, func(n sql.Node) bool {
+				if gb, ok := n.(*plan.GroupBy); ok && gb.Rollup {
+					found = true
+				}
+				return !found
+			})
+		}
 		return found
 	})
 }
