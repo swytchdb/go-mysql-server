@@ -112,6 +112,9 @@ func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 	// Resolve HAVING before aggregation is finalized so its aggregate functions
 	// are registered with the query blocks that own their arguments.
 	having := b.resolveHaving(fromScope, projScope, s.Having)
+	if s.GroupByRollup {
+		having = b.replaceRollupGroupItems(fromScope, projScope, orderByScope, groupingCols, having)
+	}
 
 	// At this point we've recorded dependencies for higher-level scopes,
 	// so we can build the FROM clause
