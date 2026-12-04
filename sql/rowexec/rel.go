@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -520,22 +521,7 @@ func (b *BaseBuilder) buildRecursiveCte(ctx *sql.Context, n *plan.RecursiveCte, 
 		schema:      n.Schema(ctx),
 		b:           b,
 	}
-	if n.Union().Limit != nil && len(n.Union().SortConditions) > 0 {
-		limit, err := iters.GetInt64Value(ctx, n.Union().Limit)
-		if err != nil {
-			return nil, err
-		}
-		iter = iters.NewTopRowsIter(n.Union().SortConditions, limit, false, iter)
-	} else if n.Union().Limit != nil {
-		limit, err := iters.GetInt64Value(ctx, n.Union().Limit)
-		if err != nil {
-			return nil, err
-		}
-		iter = &iters.LimitIter{Limit: limit, ChildIter: iter}
-	} else if len(n.Union().SortConditions) > 0 {
-		iter = iters.NewSortIter(n.Union().SortConditions, iter)
-	}
-	return iter, nil
+	return applySetOpSortAndLimit(ctx, iter, n.Union())
 }
 
 func (b *BaseBuilder) buildLimit(ctx *sql.Context, n *plan.Limit, row sql.Row) (sql.RowIter, error) {
@@ -935,31 +921,52 @@ func (b *BaseBuilder) buildSetOp(ctx *sql.Context, s *plan.SetOp, row sql.Row) (
 		s.AddDispose(dIter.DisposeFunc)
 		iter = dIter
 	}
+	iter, err = applySetOpSortAndLimit(ctx, iter, s)
+	if err != nil {
+		span.End()
+		return nil, err
+	}
+	return sql.NewSpanIter(span, iter), nil
+}
+
+// applySetOpSortAndLimit applies the ORDER BY, OFFSET and LIMIT clauses of |s| to |iter|, the rows of the set
+// operation, in that order: the offset skips the first rows of the sorted result, and the limit counts the rows after
+// the offset.
+func applySetOpSortAndLimit(ctx *sql.Context, iter sql.RowIter, s *plan.SetOp) (sql.RowIter, error) {
+	var offset int64
+	if s.Offset != nil {
+		var err error
+		offset, err = iters.GetInt64Value(ctx, s.Offset)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var limit int64
+	if s.Limit != nil {
+		var err error
+		limit, err = iters.GetInt64Value(ctx, s.Limit)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if len(s.SortConditions) > 0 {
+		if s.Limit != nil && limit <= math.MaxInt64-offset {
+			// Only the rows up to the end of the limit after the offset are needed.
+			iter = iters.NewTopRowsIter(s.SortConditions, limit+offset, false, iter)
+		} else {
+			iter = iters.NewSortIter(s.SortConditions, iter)
+		}
+	}
 	// Limit must wrap offset, and not vice-versa, so that
 	// skipped rows don't count toward the returned row count.
 	if s.Offset != nil {
-		offset, err := iters.GetInt64Value(ctx, s.Offset)
-		if err != nil {
-			return nil, err
-		}
 		iter = &offsetIter{skip: offset, childIter: iter}
 	}
-	if s.Limit != nil && len(s.SortConditions) > 0 {
-		limit, err := iters.GetInt64Value(ctx, s.Limit)
-		if err != nil {
-			return nil, err
-		}
-		iter = iters.NewTopRowsIter(s.SortConditions, limit, false, iter)
-	} else if s.Limit != nil {
-		limit, err := iters.GetInt64Value(ctx, s.Limit)
-		if err != nil {
-			return nil, err
-		}
+	if s.Limit != nil {
 		iter = &iters.LimitIter{Limit: limit, ChildIter: iter}
-	} else if len(s.SortConditions) > 0 {
-		iter = iters.NewSortIter(s.SortConditions, iter)
 	}
-	return sql.NewSpanIter(span, iter), nil
+	return iter, nil
 }
 
 func (b *BaseBuilder) buildSubqueryAlias(ctx *sql.Context, n *plan.SubqueryAlias, row sql.Row) (sql.RowIter, error) {
