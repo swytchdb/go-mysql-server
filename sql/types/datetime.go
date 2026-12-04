@@ -1075,6 +1075,21 @@ func ValidateTime(t time.Time) any {
 	return t
 }
 
+// dateArithmeticMinTime is the earliest result of adding an interval to a date. MySQL returns NULL for an earlier
+// result.
+var dateArithmeticMinTime = time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+// ValidateDateArithmetic receives the result of adding an interval to a date or datetime. If it's between
+// 0000-01-01 00:00:00 and 9999-12-31 23:59:59.999999, it returns the result. Otherwise, like MySQL, it returns nil and
+// adds warning 1441, "Datetime function: datetime field overflow".
+func ValidateDateArithmetic(ctx *sql.Context, t time.Time) any {
+	if t.Before(dateArithmeticMinTime) || t.After(datetimeMaxTime) {
+		ctx.Warn(sql.ERDatetimeFunctionOverflow, "Datetime function: %s field overflow", "datetime")
+		return nil
+	}
+	return t
+}
+
 // ValidateTimestamp receives a time and returns either that time or nil if it's
 // not a valid timestamp.
 func ValidateTimestamp(t time.Time) any {
