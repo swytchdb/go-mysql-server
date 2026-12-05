@@ -58,6 +58,7 @@ func TestSQLErrorCast(t *testing.T) {
 		{ErrUnknownSystemVariable.New("v"), mysql.ERUnknownSystemVariable, ""},
 		{ErrInvalidSystemVariableValue.New("v", "x"), mysql.ERWrongValueForVar, ""},
 		{ErrSyntaxError.New("syntax error at position 6 near 'selec'"), mysql.ERParseError, mysql.SSClientError},
+		{ErrMoreThanOneRow.New(), mysql.ERTooManyRows, "42000"},
 	}
 
 	for _, test := range tests {

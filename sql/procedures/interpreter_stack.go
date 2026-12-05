@@ -164,6 +164,9 @@ func (iv *InterpreterVariable) ToAST() ast.Expr {
 		}
 	}
 	if t, ok := iv.Value.(time.Time); ok {
+		if types.IsDateType(iv.Type) {
+			return ast.NewStrVal([]byte(t.Format("2006-01-02")))
+		}
 		if t.Nanosecond() != 0 {
 			return ast.NewStrVal([]byte(t.Format(sql.TimestampDatetimeLayout)))
 		}

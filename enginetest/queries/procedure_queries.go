@@ -21,6 +21,198 @@ import (
 
 var ProcedureLogicTests = []ScriptTest{
 	{
+		// Results checked against MySQL 8.0.
+		Name: "values of procedure variables",
+		SetUpScript: []string{
+			"CREATE TABLE t (x INT);",
+			"INSERT INTO t VALUES (1), (2), (3);",
+			`CREATE PROCEDURE loop_into() BEGIN
+	DECLARE i INT DEFAULT 0;
+	DECLARE n INT;
+	DECLARE acc VARCHAR(20) DEFAULT '';
+	WHILE i < 3 DO
+		SET i = i + 1;
+		SELECT COUNT(*) INTO n FROM t WHERE x <= i;
+		SET acc = CONCAT(acc, n);
+	END WHILE;
+	SELECT acc;
+END`,
+			`CREATE PROCEDURE assign_converts() BEGIN
+	DECLARE v INT;
+	DECLARE w DECIMAL(5,2);
+	SET v = 2.7;
+	SELECT 1/3 INTO w;
+	SELECT v, w, v + 1;
+END`,
+			`CREATE PROCEDURE assign_too_long() BEGIN
+	DECLARE s VARCHAR(3);
+	SET s = 'abcdef';
+	SELECT s;
+END`,
+			`CREATE PROCEDURE dates(d DATE, dt DATETIME) BEGIN
+	DECLARE e DATE DEFAULT '2024-02-28';
+	SELECT d, dt, e, DATEDIFF(dt, d), e = '2024-02-28';
+END`,
+			`CREATE PROCEDURE floats() BEGIN
+	DECLARE f FLOAT;
+	DECLARE g DOUBLE;
+	SET f = 1.5;
+	SELECT 2.25 INTO g;
+	SELECT CONCAT(f, ' ', g, ' ', f + g);
+END`,
+			`CREATE PROCEDURE fetch_converts() BEGIN
+	DECLARE done INT DEFAULT 0;
+	DECLARE v INT;
+	DECLARE acc INT DEFAULT 0;
+	DECLARE c CURSOR FOR SELECT x / 2 FROM t ORDER BY x;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+	OPEN c;
+	l: LOOP
+		FETCH c INTO v;
+		IF done THEN
+			LEAVE l;
+		END IF;
+		SET acc = acc * 10 + v;
+	END LOOP;
+	CLOSE c;
+	SELECT acc;
+END`,
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// SELECT ... INTO assigns in every iteration of the loop.
+				Query:    "CALL loop_into();",
+				Expected: []sql.Row{{"123"}},
+			},
+			{
+				// Assigned values are converted to the type of the variable.
+				Query:    "CALL assign_converts();",
+				Expected: []sql.Row{{3, "0.33", 4}},
+			},
+			{
+				Query:       "CALL assign_too_long();",
+				ExpectedErr: types.ErrLengthBeyondLimit,
+			},
+			{
+				Query:    "CALL dates('2024-02-28', '2024-03-01 10:30:00');",
+				Expected: []sql.Row{{"2024-02-28", "2024-03-01 10:30:00", "2024-02-28", 2, true}},
+			},
+			{
+				Query:    "CALL floats();",
+				Expected: []sql.Row{{"1.5 2.25 3.75"}},
+			},
+			{
+				// 0.5, 1 and 1.5 are rounded to 1, 1 and 2.
+				Query:    "CALL fetch_converts();",
+				Expected: []sql.Row{{112}},
+			},
+		},
+	},
+	{
+		// Results checked against MySQL 8.0.
+		Name: "SELECT ... INTO that finds no rows raises NOT FOUND",
+		SetUpScript: []string{
+			"CREATE TABLE empty_t (x INT);",
+			"CREATE TABLE two_t (x INT);",
+			"INSERT INTO two_t VALUES (1), (2);",
+			`CREATE PROCEDURE no_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE continue_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = 99;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE exit_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	BEGIN
+		DECLARE EXIT HANDLER FOR NOT FOUND SET v = 42;
+		SELECT x INTO v FROM empty_t;
+		SET v = 1;
+	END;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE exception_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE both_handlers() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = 6;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE handler_each_time() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = v + 100;
+	SELECT x INTO v FROM empty_t WHERE x > 0;
+	SELECT x INTO v FROM two_t WHERE x = 2;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE two_rows() BEGIN
+	DECLARE v INT DEFAULT 7;
+	SELECT x INTO v FROM two_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE two_rows_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	SELECT x INTO v FROM two_t;
+	SELECT v;
+END`,
+			"CREATE PROCEDURE last_no_rows() SELECT x INTO @v FROM empty_t;",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// Without a handler, the variable keeps its value, and the procedure continues.
+				Query:    "CALL no_handler();",
+				Expected: []sql.Row{{7}},
+			},
+			{
+				Query:    "CALL continue_handler();",
+				Expected: []sql.Row{{99}},
+			},
+			{
+				Query:    "CALL exit_handler();",
+				Expected: []sql.Row{{42}},
+			},
+			{
+				// NOT FOUND isn't an exception.
+				Query:    "CALL exception_handler();",
+				Expected: []sql.Row{{7}},
+			},
+			{
+				Query:    "CALL both_handlers();",
+				Expected: []sql.Row{{6}},
+			},
+			{
+				Query:    "CALL handler_each_time();",
+				Expected: []sql.Row{{102}},
+			},
+			{
+				Query:       "CALL two_rows();",
+				ExpectedErr: sql.ErrMoreThanOneRow,
+			},
+			{
+				Query:    "CALL two_rows_handler();",
+				Expected: []sql.Row{{5}},
+			},
+			{
+				Query:                 "CALL last_no_rows();",
+				Expected:              []sql.Row{{types.NewOkResult(0)}},
+				ExpectedWarning:       1329,
+				ExpectedWarningsCount: 1,
+			},
+		},
+	},
+	{
 		// When a loop is executed once before the first evaluation of the loop condition, we expect the stored
 		// procedure to return the last result set from that first loop execution.
 		Name: "REPEAT with OnceBefore returns first loop evaluation result set",
@@ -3020,12 +3212,13 @@ END`,
 				Expected: []sql.Row{{25}},
 			},
 			{
+				// As in MySQL, adding to a date gives a date.
 				Query:    "CALL add_month('2001-09-11')",
-				Expected: []sql.Row{{"2001-10-11 00:00:00"}},
+				Expected: []sql.Row{{"2001-10-11"}},
 			},
 			{
 				Query:    "CALL add_month('2025-01-01')",
-				Expected: []sql.Row{{"2025-02-01 00:00:00"}},
+				Expected: []sql.Row{{"2025-02-01"}},
 			},
 		},
 	},
