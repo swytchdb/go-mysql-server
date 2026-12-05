@@ -109,11 +109,15 @@ func (b *Builder) buildSelect(inScope *scope, s *ast.Select) (outScope *scope) {
 	var groupingCols []sql.Expression
 	if len(s.GroupBy) > 0 {
 		groupingCols = b.buildGroupingCols(fromScope, projScope, s.GroupBy, s.SelectExprs)
+		fromScope.groupBy.rollup = s.WithRollup
 	}
 
 	// Resolve HAVING before aggregation is finalized so its aggregate functions
 	// are registered with the query blocks that own their arguments.
 	having := b.resolveHaving(fromScope, projScope, s.Having)
+	if fromScope.groupBy != nil && fromScope.groupBy.rollup {
+		having = b.replaceRollupGroupItems(fromScope, projScope, orderByScope, groupingCols, having)
+	}
 
 	// At this point we've recorded dependencies for higher-level scopes,
 	// so we can build the FROM clause

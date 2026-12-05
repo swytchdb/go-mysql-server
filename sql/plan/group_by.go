@@ -32,6 +32,8 @@ type GroupBy struct {
 	UnaryNode
 	SelectDeps   []sql.Expression
 	GroupByExprs []sql.Expression
+	// Rollup is true for GROUP BY ... WITH ROLLUP, which adds a super-aggregate row for each prefix of GroupByExprs.
+	Rollup bool
 }
 
 var _ sql.Expressioner = (*GroupBy)(nil)
@@ -102,7 +104,9 @@ func (g *GroupBy) WithChildren(ctx *sql.Context, children ...sql.Node) (sql.Node
 		return nil, sql.ErrInvalidChildrenNumber.New(g, len(children), 1)
 	}
 
-	return NewGroupBy(g.SelectDeps, g.GroupByExprs, children[0]), nil
+	ng := NewGroupBy(g.SelectDeps, g.GroupByExprs, children[0])
+	ng.Rollup = g.Rollup
+	return ng, nil
 }
 
 // CollationCoercibility implements the interface sql.CollationCoercible.
@@ -123,7 +127,9 @@ func (g *GroupBy) WithExpressions(ctx *sql.Context, exprs ...sql.Expression) (sq
 	grouping := make([]sql.Expression, len(g.GroupByExprs))
 	copy(grouping, exprs[len(g.SelectDeps):])
 
-	return NewGroupBy(agg, grouping, g.Child), nil
+	ng := NewGroupBy(agg, grouping, g.Child)
+	ng.Rollup = g.Rollup
+	return ng, nil
 }
 
 func (g *GroupBy) String() string {
@@ -142,7 +148,7 @@ func (g *GroupBy) String() string {
 
 	_ = pr.WriteChildren(
 		fmt.Sprintf("select: %s", strings.Join(selectDeps, ", ")),
-		fmt.Sprintf("group: %s", strings.Join(grouping, ", ")),
+		fmt.Sprintf("group: %s%s", strings.Join(grouping, ", "), g.rollupString()),
 		g.Child.String(),
 	)
 	return pr.String()
@@ -164,7 +170,7 @@ func (g *GroupBy) DebugString(ctx *sql.Context) string {
 
 	_ = pr.WriteChildren(
 		fmt.Sprintf("select: %s", strings.Join(selectDeps, ", ")),
-		fmt.Sprintf("group: %s", strings.Join(grouping, ", ")),
+		fmt.Sprintf("group: %s%s", strings.Join(grouping, ", "), g.rollupString()),
 		sql.DebugString(ctx, g.Child),
 	)
 	return pr.String()
@@ -186,10 +192,18 @@ func (g *GroupBy) Describe(ctx *sql.Context, options sql.DescribeOptions) string
 
 	_ = pr.WriteChildren(
 		fmt.Sprintf("select: %s", strings.Join(selectDeps, ", ")),
-		fmt.Sprintf("group: %s", strings.Join(grouping, ", ")),
+		fmt.Sprintf("group: %s%s", strings.Join(grouping, ", "), g.rollupString()),
 		sql.Describe(ctx, g.Child, options),
 	)
 	return pr.String()
+}
+
+// rollupString returns " with rollup" for a GroupBy with Rollup, for its String, DebugString and Describe.
+func (g *GroupBy) rollupString() string {
+	if g.Rollup {
+		return " with rollup"
+	}
+	return ""
 }
 
 // Expressions implements the Expressioner interface.
