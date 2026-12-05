@@ -20,8 +20,10 @@ import (
 	"sort"
 
 	"github.com/dolthub/go-mysql-server/sql"
+	"github.com/dolthub/go-mysql-server/sql/expression"
+	"github.com/dolthub/go-mysql-server/sql/expression/function/aggregation"
 	"github.com/dolthub/go-mysql-server/sql/hash"
-	"github.com/dolthub/go-mysql-server/sql/plan"
+	"github.com/dolthub/go-mysql-server/sql/transform"
 	"github.com/dolthub/go-mysql-server/sql/types"
 )
 
@@ -41,9 +43,8 @@ type rollupGroup struct {
 type groupByRollupIter struct {
 	selectedExprs []sql.Expression
 	groupByExprs  []sql.Expression
-	// groupingIndexes holds, for each selected expression, the grouping expression it returns, or -1
-	groupingIndexes []int
-	child           sql.RowIter
+	nullDeps      [][]int
+	child         sql.RowIter
 	// groups holds every group by its key in the session's memory-managed cache, so a large rollup stops with
 	// ErrNoMemoryAvailable rather than growing past the server's memory limit
 	groups   sql.KeyValueCache
@@ -64,13 +65,73 @@ func newGroupByRollupIter(
 	for i := range groupByExprs {
 		keySch[i+1] = &sql.Column{Type: groupByExprs[i].Type(ctx), Nullable: true}
 	}
-	return &groupByRollupIter{
-		selectedExprs:   selectedExprs,
-		groupByExprs:    groupByExprs,
-		groupingIndexes: plan.RollupGroupingIndexes(selectedExprs, groupByExprs),
-		child:           child,
-		keySch:          keySch,
+	n := len(groupByExprs)
+	// The columns each GROUP BY expression uses, and the index of the first GROUP BY expression that is each column.
+	groupByCols := make([]map[int]struct{}, n)
+	columnGroupBy := make(map[int]int)
+	for i, e := range groupByExprs {
+		groupByCols[i] = make(map[int]struct{})
+		transform.InspectExpr(ctx, e, func(ctx *sql.Context, e sql.Expression) bool {
+			if gf, ok := e.(*expression.GetField); ok {
+				groupByCols[i][rollupColumnKey(gf)] = struct{}{}
+			}
+			return false
+		})
+		if alias, ok := e.(*expression.Alias); ok {
+			e = alias.Child
+		}
+		if gf, ok := e.(*expression.GetField); ok {
+			if _, ok := columnGroupBy[rollupColumnKey(gf)]; !ok {
+				columnGroupBy[rollupColumnKey(gf)] = i
+			}
+		}
 	}
+	nullDeps := make([][]int, n+1)
+	for p := 0; p <= n; p++ {
+		for j, e := range selectedExprs {
+			gf, ok := e.(*expression.GetField)
+			if !ok {
+				continue
+			}
+			key := rollupColumnKey(gf)
+			// As in MySQL, a column that is a GROUP BY expression is NULL when the first GROUP BY expression that is
+			// the column is rolled up, even if a kept GROUP BY expression uses the column. The planner replaces the
+			// other GROUP BY expressions in the select list with RollupGroupItems.
+			if i, ok := columnGroupBy[key]; ok {
+				if i >= p {
+					nullDeps[p] = append(nullDeps[p], j)
+				}
+				continue
+			}
+			// Otherwise, it's NULL when only rolled-up GROUP BY expressions use it.
+			kept, rolledUp := false, false
+			for i := range groupByExprs {
+				if _, ok := groupByCols[i][key]; ok {
+					if i < p {
+						kept = true
+					} else {
+						rolledUp = true
+					}
+				}
+			}
+			if rolledUp && !kept {
+				nullDeps[p] = append(nullDeps[p], j)
+			}
+		}
+	}
+
+	return &groupByRollupIter{
+		selectedExprs: selectedExprs,
+		groupByExprs:  groupByExprs,
+		nullDeps:      nullDeps,
+		child:         child,
+		keySch:        keySch,
+	}
+}
+
+// rollupColumnKey identifies the column of the input row that |gf| reads.
+func rollupColumnKey(gf *expression.GetField) int {
+	return gf.Index()
 }
 
 func (i *groupByRollupIter) Next(ctx *sql.Context) (sql.Row, error) {
@@ -91,15 +152,23 @@ func (i *groupByRollupIter) Next(ctx *sql.Context) (sql.Row, error) {
 	group := i.ordered[i.pos]
 	i.pos++
 
-	row, err := evalBuffers(ctx, group.buffers)
-	if err != nil {
-		return nil, err
-	}
-	// A super-aggregate row returns NULL for the grouping expressions it leaves out
-	for j, groupingIdx := range i.groupingIndexes {
-		if groupingIdx >= group.level {
-			row[j] = nil
+	row := make(sql.Row, len(group.buffers))
+	for j, buffer := range group.buffers {
+		switch expr := i.selectedExprs[j].(type) {
+		case *aggregation.Grouping:
+			row[j] = expr.Value(group.level)
+		case *aggregation.RollupGroupItem:
+			row[j] = expr.Value(group.values[:group.level])
+		default:
+			v, err := buffer.Eval(ctx)
+			if err != nil {
+				return nil, err
+			}
+			row[j] = v
 		}
+	}
+	for _, j := range i.nullDeps[group.level] {
+		row[j] = nil
 	}
 	return row, nil
 }

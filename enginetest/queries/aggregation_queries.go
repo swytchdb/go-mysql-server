@@ -25,6 +25,152 @@ import (
 // AggregationScriptTests contains self-contained aggregation script tests.
 var AggregationScriptTests = []ScriptTest{
 	{
+		// Results checked against MySQL 8.0.
+		Name: "GROUP BY ... WITH ROLLUP",
+		SetUpScript: []string{
+			"CREATE TABLE rollup_t (id INT PRIMARY KEY, a INT, b VARCHAR(5), v INT);",
+			"INSERT INTO rollup_t VALUES (1, 1, 'x', 10), (2, 1, 'y', 20), (3, 2, 'x', 30), (4, 2, NULL, 40), (5, NULL, 'x', 50);",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query: "SELECT a, b, SUM(v), COUNT(*) FROM rollup_t GROUP BY a, b WITH ROLLUP ORDER BY a, b, COUNT(*);",
+				Expected: []sql.Row{
+					{nil, nil, float64(50), 1},
+					{nil, nil, float64(150), 5},
+					{nil, "x", float64(50), 1},
+					{1, nil, float64(30), 2},
+					{1, "x", float64(10), 1},
+					{1, "y", float64(20), 1},
+					{2, nil, float64(40), 1},
+					{2, nil, float64(70), 2},
+					{2, "x", float64(30), 1},
+				},
+			},
+			{
+				// Without ORDER BY, the rows are sorted by the GROUP BY values, each super-aggregate row after its
+				// group's rows.
+				Query: "SELECT a, b, GROUPING(a), GROUPING(b), GROUPING(a, b), SUM(v) FROM rollup_t GROUP BY a, b WITH ROLLUP LIMIT 9;",
+				Expected: []sql.Row{
+					{nil, "x", 0, 0, 0, float64(50)},
+					{nil, nil, 0, 1, 1, float64(50)},
+					{1, "x", 0, 0, 0, float64(10)},
+					{1, "y", 0, 0, 0, float64(20)},
+					{1, nil, 0, 1, 1, float64(30)},
+					{2, nil, 0, 0, 0, float64(40)},
+					{2, "x", 0, 0, 0, float64(30)},
+					{2, nil, 0, 1, 1, float64(70)},
+					{nil, nil, 1, 1, 3, float64(150)},
+				},
+			},
+			{
+				Query:    "SELECT a, SUM(v) FROM rollup_t GROUP BY a WITH ROLLUP LIMIT 2;",
+				Expected: []sql.Row{{nil, float64(50)}, {1, float64(30)}},
+			},
+			{
+				Query:    "SELECT a, SUM(v), ROW_NUMBER() OVER () FROM rollup_t GROUP BY a WITH ROLLUP;",
+				Expected: []sql.Row{{nil, float64(50), 1}, {1, float64(30), 2}, {2, float64(70), 3}, {nil, float64(150), 4}},
+			},
+			{
+				Query:    "SELECT a, SUM(v) FROM rollup_t GROUP BY a WITH ROLLUP HAVING GROUPING(a) = 1;",
+				Expected: []sql.Row{{nil, float64(150)}},
+			},
+			{
+				Query:    "SELECT a, SUM(v) FROM rollup_t GROUP BY a WITH ROLLUP HAVING a IS NULL;",
+				Expected: []sql.Row{{nil, float64(50)}, {nil, float64(150)}},
+			},
+			{
+				Query:    "SELECT a, GROUPING(a) FROM rollup_t GROUP BY a WITH ROLLUP ORDER BY GROUPING(a) DESC, a;",
+				Expected: []sql.Row{{nil, 1}, {nil, 0}, {1, 0}, {2, 0}},
+			},
+			{
+				Query:    "SELECT IFNULL(a, 'total'), SUM(v) FROM rollup_t GROUP BY a WITH ROLLUP;",
+				Expected: []sql.Row{{"total", float64(50)}, {"1", float64(30)}, {"2", float64(70)}, {"total", float64(150)}},
+			},
+			{
+				Query:    "SELECT a + 1 AS a1, SUM(v) FROM rollup_t GROUP BY a1 WITH ROLLUP;",
+				Expected: []sql.Row{{nil, float64(50)}, {2, float64(30)}, {3, float64(70)}, {nil, float64(150)}},
+			},
+			{
+				// Each super-aggregate row is aggregated over its own rows.
+				Query:    "SELECT a, COUNT(DISTINCT b), GROUP_CONCAT(v ORDER BY v) FROM rollup_t GROUP BY a WITH ROLLUP;",
+				Expected: []sql.Row{{nil, 1, "50"}, {1, 2, "10,20"}, {2, 1, "30,40"}, {nil, 2, "10,20,30,40,50"}},
+			},
+			{
+				Query:    "SELECT a FROM rollup_t WHERE 1 = 0 GROUP BY a WITH ROLLUP;",
+				Expected: []sql.Row{},
+			},
+			{
+				// A lookup of one row can still return two rows.
+				Query:    "SELECT id, SUM(v) FROM rollup_t WHERE id = 1 GROUP BY id WITH ROLLUP;",
+				Expected: []sql.Row{{1, float64(10)}, {nil, float64(10)}},
+			},
+			{
+				Query:    "SELECT MAX(id) FROM rollup_t WHERE id = 1 GROUP BY id WITH ROLLUP;",
+				Expected: []sql.Row{{1}, {1}},
+			},
+			{
+				Query:    "SELECT a, GROUPING(a, a) FROM rollup_t GROUP BY a WITH ROLLUP;",
+				Expected: []sql.Row{{nil, 0}, {1, 0}, {2, 0}, {nil, 3}},
+			},
+			{
+				// An expression that is a GROUP BY expression is NULL in the rows that roll it up, though the columns
+				// it uses aren't.
+				Query: "SELECT a, a + 1, SUM(v) FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP;",
+				Expected: []sql.Row{
+					{nil, nil, float64(50)},
+					{nil, nil, float64(50)},
+					{1, 2, float64(30)},
+					{1, nil, float64(30)},
+					{2, 3, float64(70)},
+					{2, nil, float64(70)},
+					{nil, nil, float64(150)},
+				},
+			},
+			{
+				// And a column that is a GROUP BY expression is NULL in the rows that roll it up, though a kept GROUP BY
+				// expression uses it.
+				Query: "SELECT a + 1, a, SUM(v) FROM rollup_t GROUP BY a + 1, a WITH ROLLUP;",
+				Expected: []sql.Row{
+					{nil, nil, float64(50)},
+					{nil, nil, float64(50)},
+					{2, 1, float64(30)},
+					{2, nil, float64(30)},
+					{3, 2, float64(70)},
+					{3, nil, float64(70)},
+					{nil, nil, float64(150)},
+				},
+			},
+			{
+				Query:    "SELECT a, (a + 1) * 2 FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP HAVING a = 1;",
+				Expected: []sql.Row{{1, 4}, {1, nil}},
+			},
+			{
+				Query:    "SELECT a, SUM(v) FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP HAVING a + 1 IS NULL;",
+				Expected: []sql.Row{{nil, float64(50)}, {nil, float64(50)}, {1, float64(30)}, {2, float64(70)}, {nil, float64(150)}},
+			},
+			{
+				Query:    "SELECT a, a + 1 AS x FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP ORDER BY a + 1, a;",
+				Expected: []sql.Row{{nil, nil}, {nil, nil}, {nil, nil}, {1, nil}, {2, nil}, {1, 2}, {2, 3}},
+			},
+			{
+				Query:    "SELECT a, a + 1, ROW_NUMBER() OVER (ORDER BY a + 1, a) AS n FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP ORDER BY n;",
+				Expected: []sql.Row{{nil, nil, 1}, {nil, nil, 2}, {nil, nil, 3}, {1, nil, 4}, {2, nil, 5}, {1, 2, 6}, {2, 3, 7}},
+			},
+			{
+				Query:    "SELECT a, a + 1, LAG(a + 1) OVER (ORDER BY a, a + 1) FROM rollup_t GROUP BY a, a + 1 WITH ROLLUP ORDER BY a, a + 1;",
+				Expected: []sql.Row{{nil, nil, nil}, {nil, nil, nil}, {nil, nil, nil}, {1, nil, nil}, {1, 2, nil}, {2, nil, 2}, {2, 3, nil}},
+			},
+			{
+				Query:       "SELECT a, GROUPING(a) FROM rollup_t GROUP BY a;",
+				ExpectedErr: sql.ErrInvalidGroupFuncUse,
+			},
+			{
+				Query:       "SELECT GROUPING(v) FROM rollup_t GROUP BY a WITH ROLLUP;",
+				ExpectedErr: sql.ErrGroupingArgNotInGroupBy,
+			},
+		},
+	},
+	{
 		// https://github.com/dolthub/dolt/issues/9987
 		Name: "GROUP BY nil pointer dereference in Dispose when Next() never called",
 		SetUpScript: []string{
@@ -2133,8 +2279,8 @@ var GroupByScriptTests = []ScriptTest{
 				Expected: []sql.Row{{nil, float64(4)}, {1, float64(3)}},
 			},
 			{
-				Query:       "select a + 1, count(*) from r group by a + 1 with rollup;",
-				ExpectedErr: sql.ErrUnsupportedFeature,
+				Query:    "select a + 1, count(*) from r group by a + 1 with rollup;",
+				Expected: []sql.Row{{nil, 1}, {2, 2}, {3, 2}, {nil, 5}},
 			},
 		},
 	},

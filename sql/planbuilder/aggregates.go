@@ -307,16 +307,9 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 	for _, col := range fromScope.windowFuncs {
 		inspectSelectDeps(col.scalar, false)
 	}
-	if rollup && len(fromScope.windowFuncs) > 0 {
-		b.handleErr(sql.ErrUnsupportedFeature.New("window functions with GROUP BY ... WITH ROLLUP"))
-	}
-	var rollupAliases map[string]bool
-	if rollup {
-		rollupAliases = b.rollupGroupingAliases(groupingCols)
-	}
 	var aliases []sql.Expression
 	windowAliases := make(map[columnId]string)
-	for colIdx, col := range projScope.cols {
+	for _, col := range projScope.cols {
 		inAlias := false
 		// eval aliases in project scope
 		switch e := col.scalar.(type) {
@@ -333,17 +326,6 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 		}
 		if inAlias && !hasWindowDep {
 			alias := col.scalar.(*expression.Alias).WithId(sql.ColumnId(col.id)).(*expression.Alias)
-			if rollupAliases[strings.ToLower(alias.String())] {
-				// With ROLLUP, an alias the query groups by is computed by the GroupBy, which sets it to NULL in the
-				// super-aggregate rows; the projection above only passes it on.
-				if !selectStr[strings.ToLower(alias.String())] {
-					selectDeps = append(selectDeps, alias)
-					selectGfs = append(selectGfs, col.scalarGf())
-					selectStr[strings.ToLower(alias.String())] = true
-				}
-				projScope.cols[colIdx].scalar = col.scalarGf()
-				continue
-			}
 			aliases = append(aliases, alias)
 		}
 	}
@@ -356,7 +338,9 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 			selectStr[e.String()] = true
 		}
 	}
-	gb := plan.NewGroupBy(selectDeps, groupingCols, fromScope.node).WithRollup(rollup)
+	b.resolveGroupingFuncs(group, groupingCols, rollup)
+	gb := plan.NewGroupBy(selectDeps, groupingCols, fromScope.node)
+	gb.Rollup = rollup
 	outScope.node = gb
 
 	if len(aliases) > 0 {
@@ -374,25 +358,118 @@ func (b *Builder) buildAggregation(fromScope, projScope *scope, groupingCols []s
 	return outScope
 }
 
-// rollupGroupingAliases returns the select list aliases, by their lowercase String(), that a GROUP BY ... WITH ROLLUP
-// groups by. With ROLLUP, each grouping expression must be one the GroupBy returns, so super-aggregate rows can set it
-// to NULL: a column, or an alias from the select list (also when grouped by position). Other expressions are not
-// supported yet.
-func (b *Builder) rollupGroupingAliases(groupingCols []sql.Expression) map[string]bool {
-	aliases := make(map[string]bool)
-	for _, col := range groupingCols {
-		switch col := col.(type) {
-		case *expression.GetField:
-		case *expression.Alias:
-			if col.Unreferencable() {
-				b.handleErr(sql.ErrUnsupportedFeature.New(fmt.Sprintf("GROUP BY expression %s WITH ROLLUP; group by a column or a select list alias", col.Child)))
+// resolveGroupingFuncs checks the GROUPING() calls of |group|, and records which of |groupingCols| each argument is.
+// As in MySQL, GROUPING is only allowed with WITH ROLLUP, and each of its arguments must be a GROUP BY expression.
+func (b *Builder) resolveGroupingFuncs(group *groupBy, groupingCols []sql.Expression, rollup bool) {
+	for _, agg := range group.aggregations() {
+		grouping, ok := agg.scalar.(*aggregation.Grouping)
+		if !ok {
+			continue
+		}
+		if !rollup {
+			b.handleErr(sql.ErrInvalidGroupFuncUse.New())
+		}
+		indexes := make([]int, len(grouping.Children()))
+		for i, arg := range grouping.Children() {
+			indexes[i] = groupingColIndex(arg, groupingCols)
+			if indexes[i] < 0 {
+				b.handleErr(sql.ErrGroupingArgNotInGroupBy.New(i + 1))
 			}
-			aliases[strings.ToLower(col.String())] = true
-		default:
-			b.handleErr(sql.ErrUnsupportedFeature.New(fmt.Sprintf("GROUP BY expression %s WITH ROLLUP; group by a column or a select list alias", col)))
+		}
+		grouping.GroupByIndexes = indexes
+	}
+}
+
+// replaceRollupGroupItems replaces each GROUP BY expression in the select list, HAVING, ORDER BY and window functions
+// of a GROUP BY ... WITH ROLLUP with a reference to its aggregation.RollupGroupItem, whose value is NULL in the rows
+// that roll the expression up, and returns the new HAVING expression. As in MySQL, an expression is replaced by the
+// first GROUP BY expression it's equal to, and before the expressions it contains, so for GROUP BY a, a + 1 the a + 1
+// of the select list is NULL in the rows that roll up a + 1, though a isn't. A GROUP BY expression that's a column is
+// left alone, since the GROUP BY ... WITH ROLLUP iterator nulls the column. The reference has the same name as the
+// expression it replaces, which the analyzer's GROUP BY validation relies on.
+func (b *Builder) replaceRollupGroupItems(fromScope, projScope, orderByScope *scope, groupingCols []sql.Expression, having sql.Expression) sql.Expression {
+	group := fromScope.groupBy
+	items := make([]*expression.GetField, len(groupingCols))
+	var replace func(e sql.Expression) sql.Expression
+	replace = func(e sql.Expression) sql.Expression {
+		if _, ok := e.(*expression.Alias); !ok {
+			if i := groupingColIndex(e, groupingCols); i >= 0 {
+				col := groupingCols[i]
+				if alias, ok := col.(*expression.Alias); ok {
+					col = alias.Child
+				}
+				if _, ok := col.(*expression.GetField); ok {
+					// The GROUP BY ... WITH ROLLUP iterator nulls the column itself.
+					return e
+				}
+				if items[i] == nil {
+					item := aggregation.NewRollupGroupItem(col, i)
+					items[i] = group.registerAggregate(b.ctx, item.String(), item)
+				}
+				return items[i]
+			}
+		}
+		children := e.Children()
+		if len(children) == 0 {
+			return e
+		}
+		newChildren := make([]sql.Expression, len(children))
+		changed := false
+		for i, child := range children {
+			newChildren[i] = replace(child)
+			changed = changed || newChildren[i] != child
+		}
+		if !changed {
+			return e
+		}
+		ne, err := e.WithChildren(b.ctx, newChildren...)
+		if err != nil {
+			b.handleErr(err)
+		}
+		return ne
+	}
+
+	for i, col := range projScope.cols {
+		if col.scalar != nil {
+			projScope.cols[i].scalar = replace(col.scalar)
 		}
 	}
-	return aliases
+	for i, col := range orderByScope.cols {
+		if col.scalar != nil {
+			orderByScope.cols[i].scalar = replace(col.scalar)
+		}
+	}
+	// A window function's children include its window's PARTITION BY and ORDER BY expressions.
+	for i, col := range fromScope.windowFuncs {
+		fromScope.windowFuncs[i].scalar = replace(col.scalar)
+	}
+	if having != nil {
+		having = replace(having)
+	}
+	return having
+}
+
+// groupingColIndex returns the index of the GROUP BY expression in |groupingCols| that |expr| is, or -1 if it isn't
+// one of them.
+func groupingColIndex(expr sql.Expression, groupingCols []sql.Expression) int {
+	for i, col := range groupingCols {
+		if alias, ok := col.(*expression.Alias); ok {
+			col = alias.Child
+		}
+		// A column's GetFields all have its column ID as their index.
+		exprGf, exprIsGf := expr.(*expression.GetField)
+		colGf, colIsGf := col.(*expression.GetField)
+		if exprIsGf && colIsGf {
+			if exprGf.Index() == colGf.Index() {
+				return i
+			}
+			continue
+		}
+		if strings.EqualFold(expr.String(), col.String()) {
+			return i
+		}
+	}
+	return -1
 }
 
 // findWindowAliasRef returns the name of the first alias in |windowAliases| that |expr| references, including through
@@ -426,7 +503,7 @@ func IsMySQLAggregateFuncName(ctx *sql.Context, name string) (bool, error) {
 		"group_concat", "json_arrayagg", "json_objectagg",
 		"max", "min", "std", "stddev_pop", "stddev_samp",
 		"stddev", "sum", "var_pop", "var_samp", "variance",
-		"first", "last":
+		"first", "last", "grouping":
 		return true, nil
 	default:
 		return false, nil

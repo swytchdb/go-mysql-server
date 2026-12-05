@@ -39,6 +39,9 @@ func (err ErrInvalidJson) Error() string {
 // whose result is out of range.
 const ERDatetimeFunctionOverflow = 1441
 
+// ERFieldInGroupingNotGroupBy is MySQL's error 3602, for a GROUPING argument that isn't a GROUP BY expression.
+const ERFieldInGroupingNotGroupBy = 3602
+
 var (
 	// ErrSyntaxError is returned when a syntax error in vitess is encountered.
 	ErrSyntaxError = newMySQLKind("%s", mysql.ERParseError, mysql.SSClientError)
@@ -1180,6 +1183,9 @@ var (
 	// ErrInvalidGroupFuncUse is returned when an aggregate function is
 	// used in an invalid context, such as nested in another aggregate.
 	ErrInvalidGroupFuncUse = newMySQLKind("Invalid use of group function", mysql.ERInvalidGroupFuncUse, mysql.SSUnknownSQLState)
+
+	// ErrGroupingArgNotInGroupBy is returned when an argument of GROUPING isn't a GROUP BY expression.
+	ErrGroupingArgNotInGroupBy = newMySQLKind("Argument #%d of GROUPING function is not in GROUP BY", ERFieldInGroupingNotGroupBy, "HY000")
 
 	// ErrFilterOnNonAggregate is returned when a FILTER clause is given for a function that is not an aggregate.
 	ErrFilterOnNonAggregate = errors.NewKind("FILTER specified, but %s is not an aggregate function")

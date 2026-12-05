@@ -355,7 +355,8 @@ func replaceSortedMinMax(ctx *sql.Context, a *Analyzer, node sql.Node, scope *pl
 			return n, transform.SameTree, nil
 		}
 		gb, ok := proj.Child.(*plan.GroupBy)
-		if !ok {
+		if !ok || gb.Rollup {
+			// WITH ROLLUP adds super-aggregate rows, so it can't become a single-row lookup.
 			return n, transform.SameTree, nil
 		}
 		// TODO: optimize when there are multiple aggregations; use LATERAL JOINS
