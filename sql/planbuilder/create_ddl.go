@@ -288,9 +288,16 @@ func (b *Builder) validateStatement(inScope *scope, stmt ast.Statement) {
 			if s.TriggerSpec != nil {
 				b.handleErr(fmt.Errorf("can't create a TRIGGER from within another stored routine"))
 			}
+			if s.FunctionSpec != nil {
+				b.handleErr(fmt.Errorf("can't create a FUNCTION from within another stored routine"))
+			}
 		}
 	case *ast.DBDDL:
 		b.handleErr(fmt.Errorf("DBDDL in CREATE PROCEDURE not yet supported"))
+	case *ast.Return:
+		if !b.validatingFunction {
+			b.handleErr(sql.ErrReturnOutsideFunction.New())
+		}
 	case *ast.Declare:
 		if s.Condition != nil {
 			dc := s.Condition

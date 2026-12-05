@@ -69,6 +69,8 @@ type Builder struct {
 	tabId      sql.TableId
 	colId      columnId
 	parserOpts ast.ParserOptions
+	// validatingFunction is set while checking the body of CREATE FUNCTION, where RETURN is allowed.
+	validatingFunction bool
 
 	// windowClauseColRef is true if the window clause is a single column
 	// name (not a composite expression like a + 1).

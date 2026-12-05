@@ -148,6 +148,16 @@ func ConvertStmt(ops *[]*InterpreterOperation, stack *InterpreterStack, stmt ast
 		}
 		*ops = append(*ops, callOp)
 
+	case *ast.Return:
+		// RETURN evaluates its expression as SET does, with a SELECT.
+		returnOp := &InterpreterOperation{
+			OpCode: OpCode_Return,
+			PrimaryData: &ast.Select{
+				SelectExprs: ast.SelectExprs{&ast.AliasedExpr{Expr: s.Expr}},
+			},
+		}
+		*ops = append(*ops, returnOp)
+
 	case *ast.IfStatement:
 		var ifElseGotoOps []*InterpreterOperation
 		for _, ifCond := range s.Conditions {

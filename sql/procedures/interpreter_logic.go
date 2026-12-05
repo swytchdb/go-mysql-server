@@ -37,6 +37,9 @@ const erSpFetchNoData = 1329
 // continues with warning 1329, as in MySQL.
 var errSelectIntoNoData = errors.New("No data - zero rows fetched, selected, or processed")
 
+// errFunctionReturn is returned by a RETURN statement, and ends the stored function running it.
+var errFunctionReturn = errors.New("RETURN")
+
 // InterpreterExpr is an interface that implements an interpreter. These are typically used for functions (which may be
 // implemented as a set of operations that are interpreted during runtime).
 type InterpreterExpr interface {
@@ -61,6 +64,9 @@ func replaceVariablesInExpr(ctx *sql.Context, stack *InterpreterStack, expr ast.
 	case *ast.ColName:
 		varName := strings.ToLower(e.Name.String())
 		iv := stack.GetVariable(varName)
+		if iv == nil && stack.function {
+			return expr, nil
+		}
 		if iv == nil {
 			spp := ctx.Session.GetStoredProcParam(varName)
 			if spp == nil {
@@ -440,6 +446,7 @@ func handleError(ctx *sql.Context, runner sql.StatementRunner, stack *Interprete
 	for handlerCounter := 0; handlerCounter < len(handlerOps); handlerCounter++ {
 		newHandlerCounter, _, _, rowIter, hErr := execOp(ctx, runner, stack, handlerOps[handlerCounter], handlerOps, nil, handlerCounter)
 		if hErr != nil {
+			// This includes errFunctionReturn, for a RETURN in the handler.
 			return -1, hErr
 		}
 		if rowIter != nil {
@@ -502,7 +509,7 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 			return counter, sch, rowIter, rowIter, nil
 		}
 
-		// The operation runs again in a loop, so its statement keeps its INTO.
+		// The operation runs again in a loop, or in the next call of a function, so its statement keeps its INTO.
 		selectInto := selectStmt.Into
 		selectWithoutInto := *selectStmt
 		selectWithoutInto.Into = nil
@@ -823,6 +830,29 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 			}
 		}
 
+	case OpCode_Return:
+		selectStmt := operation.PrimaryData.(*ast.Select)
+		for i := range selectStmt.SelectExprs {
+			newNode, err := replaceVariablesInExpr(ctx, stack, selectStmt.SelectExprs[i], asOf)
+			if err != nil {
+				return 0, nil, nil, nil, err
+			}
+			selectStmt.SelectExprs[i] = newNode.(ast.SelectExpr)
+		}
+		_, rowIter, err := query(ctx, runner, selectStmt)
+		if err != nil {
+			return 0, nil, nil, nil, err
+		}
+		row, err := rowIter.Next(ctx)
+		if err != nil {
+			return 0, nil, nil, nil, err
+		}
+		if err = rowIter.Close(ctx); err != nil {
+			return 0, nil, nil, nil, err
+		}
+		stack.returnValue = row[0]
+		return 0, nil, nil, nil, errFunctionReturn
+
 	case OpCode_Call:
 		stmt, err := replaceVariablesInExpr(ctx, stack, operation.PrimaryData, asOf)
 		if err != nil {
@@ -1000,8 +1030,6 @@ func Call(ctx *sql.Context, iNode InterpreterNode) (sql.RowIter, *InterpreterSta
 		}()
 	}
 
-	// Set up the initial state of the function
-	counter := -1 // We increment before accessing, so start at -1
 	stack := NewInterpreterStack()
 
 	var asOf *ast.AsOf
@@ -1026,38 +1054,10 @@ func Call(ctx *sql.Context, iNode InterpreterNode) (sql.RowIter, *InterpreterSta
 	// Run the statements
 	var rowIters []sql.RowIter
 	var retSch sql.Schema
-	runner := iNode.GetRunner()
-	statements := iNode.GetStatements()
 	if dbNode, isDbNode := iNode.(sql.Databaser); isDbNode {
 		stack.SetDatabase(dbNode.Database().Name())
 	}
-	for {
-		counter++
-		if counter < 0 {
-			panic("negative function counter")
-		}
-		if counter >= len(statements) {
-			break
-		}
-
-		subCtx := sql.NewContext(ctx.Context, sql.WithSession(ctx.Session))
-		if ctx.IsSubStatement() {
-			subCtx = subCtx.WithSubStatement()
-		}
-
-		operation := statements[counter]
-		newCounter, sch, newSelIter, rowIter, err := execOp(subCtx, runner, stack, operation, statements, asOf, counter)
-		if err != nil {
-			hCounter, hErr := handleError(subCtx, runner, stack, statements, counter, err)
-			if hErr != nil && hErr != io.EOF {
-				return nil, nil, hErr
-			}
-			if hErr == io.EOF {
-				newCounter = hCounter
-			} else {
-				newCounter = counter
-			}
-		}
+	err := runOps(ctx, iNode.GetRunner(), stack, iNode.GetStatements(), asOf, func(sch sql.Schema, newSelIter, rowIter sql.RowIter) {
 		if rowIter != nil {
 			rowIters = append(rowIters, rowIter)
 			retSch = sch
@@ -1066,7 +1066,12 @@ func Call(ctx *sql.Context, iNode InterpreterNode) (sql.RowIter, *InterpreterSta
 			selIter = newSelIter
 			selSch = sch
 		}
-		counter = newCounter
+	})
+	if errors.Is(err, errFunctionReturn) {
+		return nil, nil, sql.ErrReturnOutsideFunction.New()
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if selIter != nil {
@@ -1087,4 +1092,84 @@ func Call(ctx *sql.Context, iNode InterpreterNode) (sql.RowIter, *InterpreterSta
 
 	// TODO: return all rowIters
 	return rowIters[len(rowIters)-1], stack, nil
+}
+
+// opResult is what running one statement of a routine gives.
+type opResult struct {
+	counter          int
+	sch              sql.Schema
+	selIter, rowIter sql.RowIter
+}
+
+// runOps runs |statements| with |stack|, and calls |result| with the result of each one. It stops after the last
+// statement, or with errFunctionReturn when a RETURN statement runs. Each statement runs as part of the statement that
+// runs the routine when |ctx| says so, and in the transaction of that statement when |ctx| is interpreted.
+func runOps(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStack, statements []*InterpreterOperation, asOf *ast.AsOf, result func(sch sql.Schema, selIter, rowIter sql.RowIter)) error {
+	for counter := 0; counter < len(statements); counter++ {
+		subCtx := sql.NewContext(ctx.Context, sql.WithSession(ctx.Session))
+		if ctx.IsSubStatement() {
+			subCtx = subCtx.WithSubStatement()
+		}
+
+		run := func(subCtx *sql.Context) (opResult, error) {
+			newCounter, sch, selIter, rowIter, err := execOp(subCtx, runner, stack, statements[counter], statements, asOf, counter)
+			if err == nil {
+				return opResult{counter: newCounter, sch: sch, selIter: selIter, rowIter: rowIter}, nil
+			}
+			if errors.Is(err, errFunctionReturn) {
+				return opResult{}, err
+			}
+			hCounter, hErr := handleError(subCtx, runner, stack, statements, counter, err)
+			if hErr == io.EOF {
+				return opResult{counter: hCounter}, nil
+			}
+			if hErr != nil {
+				return opResult{}, hErr
+			}
+			return opResult{counter: counter}, nil
+		}
+
+		var res opResult
+		var err error
+		if ctx.IsInterpreted() {
+			res, err = sql.RunInterpreted(subCtx, run)
+		} else {
+			res, err = run(subCtx)
+		}
+		if err != nil {
+			return err
+		}
+		result(res.sch, res.selIter, res.rowIter)
+		if res.counter < 0 {
+			panic("negative function counter")
+		}
+		counter = res.counter
+	}
+	return nil
+}
+
+// FunctionParam is a parameter of a stored function, with the value of its argument.
+type FunctionParam struct {
+	Name  string
+	Type  sql.Type
+	Value any
+}
+
+// CallFunction runs |statements|, the body of a stored function, with |params| as its parameters. It returns the value
+// of the RETURN statement that ended the body, or false if the body ended without one. Results of the body's
+// statements are discarded; a function can't return a result set. Each statement runs in the transaction of the
+// statement that calls the function when |ctx| is interpreted, and |ctx| should be a sub-statement context, so that
+// the body can't end that transaction.
+func CallFunction(ctx *sql.Context, runner sql.StatementRunner, statements []*InterpreterOperation, params []FunctionParam) (any, bool, error) {
+	stack := NewInterpreterStack()
+	stack.function = true
+	defer stack.popAllScopes(ctx)
+	for _, param := range params {
+		stack.NewVariableWithValue(strings.ToLower(param.Name), param.Type, param.Value)
+	}
+	err := runOps(ctx, runner, stack, statements, nil, func(sql.Schema, sql.RowIter, sql.RowIter) {})
+	if errors.Is(err, errFunctionReturn) {
+		return stack.returnValue, true, nil
+	}
+	return nil, false, err
 }

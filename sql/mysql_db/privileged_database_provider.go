@@ -329,6 +329,40 @@ func (pdb PrivilegedDatabase) DropStoredProcedure(ctx *sql.Context, name string)
 	return sql.ErrStoredProceduresNotSupported.New(pdb.db.Name())
 }
 
+// GetStoredFunction implements the interface sql.StoredFunctionDatabase. A database that doesn't support stored
+// functions has none.
+func (pdb PrivilegedDatabase) GetStoredFunction(ctx *sql.Context, name string) (sql.StoredFunctionDetails, bool, error) {
+	if db, ok := pdb.db.(sql.StoredFunctionDatabase); ok {
+		return db.GetStoredFunction(ctx, name)
+	}
+	return sql.StoredFunctionDetails{}, false, nil
+}
+
+// GetStoredFunctions implements the interface sql.StoredFunctionDatabase. A database that doesn't support stored
+// functions has none.
+func (pdb PrivilegedDatabase) GetStoredFunctions(ctx *sql.Context) ([]sql.StoredFunctionDetails, error) {
+	if db, ok := pdb.db.(sql.StoredFunctionDatabase); ok {
+		return db.GetStoredFunctions(ctx)
+	}
+	return nil, nil
+}
+
+// SaveStoredFunction implements the interface sql.StoredFunctionDatabase.
+func (pdb PrivilegedDatabase) SaveStoredFunction(ctx *sql.Context, sfd sql.StoredFunctionDetails) error {
+	if db, ok := pdb.db.(sql.StoredFunctionDatabase); ok {
+		return db.SaveStoredFunction(ctx, sfd)
+	}
+	return sql.ErrStoredFunctionsNotSupported.New(pdb.db.Name())
+}
+
+// DropStoredFunction implements the interface sql.StoredFunctionDatabase.
+func (pdb PrivilegedDatabase) DropStoredFunction(ctx *sql.Context, name string) error {
+	if db, ok := pdb.db.(sql.StoredFunctionDatabase); ok {
+		return db.DropStoredFunction(ctx, name)
+	}
+	return sql.ErrStoredFunctionsNotSupported.New(pdb.db.Name())
+}
+
 // GetEvent implements sql.EventDatabase
 func (pdb PrivilegedDatabase) GetEvent(ctx *sql.Context, name string) (sql.EventDefinition, bool, error) {
 	if db, ok := pdb.db.(sql.EventDatabase); ok {
