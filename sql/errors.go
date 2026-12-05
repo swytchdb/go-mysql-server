@@ -845,7 +845,7 @@ var (
 	ErrUnexpectedNilRow = errors.NewKind("unexpected nil row")
 
 	// ErrMoreThanOneRow is returned when the result consists of multiple rows, when only one row is expected
-	ErrMoreThanOneRow = errors.NewKind("Result consisted of more than one row")
+	ErrMoreThanOneRow = newMySQLKind("Result consisted of more than one row", mysql.ERTooManyRows, "42000")
 
 	// ErrColumnNumberDoesNotMatch is returned when the number of columns in result does not match expected number of variables
 	ErrColumnNumberDoesNotMatch = errors.NewKind("The used SELECT statements have a different number of columns")

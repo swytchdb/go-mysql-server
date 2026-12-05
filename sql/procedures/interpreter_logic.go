@@ -29,6 +29,14 @@ import (
 	ast "github.com/dolthub/vitess/go/vt/sqlparser"
 )
 
+// erSpFetchNoData is MySQL's warning 1329, for a SELECT ... INTO that finds no rows.
+const erSpFetchNoData = 1329
+
+// errSelectIntoNoData is the NOT FOUND condition that a SELECT ... INTO raises when its query returns no rows. A NOT
+// FOUND handler handles it. Without one, the SELECT ... INTO leaves its variables unchanged, and the procedure
+// continues with warning 1329, as in MySQL.
+var errSelectIntoNoData = errors.New("No data - zero rows fetched, selected, or processed")
+
 // InterpreterExpr is an interface that implements an interpreter. These are typically used for functions (which may be
 // implemented as a set of operations that are interpreted during runtime).
 type InterpreterExpr interface {
@@ -385,13 +393,17 @@ func handleError(ctx *sql.Context, runner sql.StatementRunner, stack *Interprete
 		return counter, nil
 	}
 
+	// A FETCH past the last row and a SELECT ... INTO that finds no rows raise NOT FOUND, which only a NOT FOUND
+	// handler handles. The innermost one does.
+	notFound := errors.Is(err, expression.FetchEOF) || errors.Is(err, errSelectIntoNoData)
 	var matchingHandler *InterpreterHandler
 	for _, handler := range stack.ListHandlers() {
-		if errors.Is(err, expression.FetchEOF) {
+		if notFound {
 			if handler.Condition == ast.DeclareHandlerCondition_NotFound {
 				matchingHandler = handler
+				break
 			}
-			break
+			continue
 		}
 		switch handler.Condition {
 		case ast.DeclareHandlerCondition_MysqlErrorCode:
@@ -406,6 +418,10 @@ func handleError(ctx *sql.Context, runner sql.StatementRunner, stack *Interprete
 	}
 
 	if matchingHandler == nil {
+		if errors.Is(err, errSelectIntoNoData) {
+			ctx.Warn(erSpFetchNoData, "%s", errSelectIntoNoData.Error())
+			return counter, nil
+		}
 		return -1, err
 	}
 
@@ -494,11 +510,20 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 		}
 		row, err := rowIter.Next(ctx)
 		if err != nil {
+			if cErr := rowIter.Close(ctx); cErr != nil {
+				return 0, nil, nil, nil, cErr
+			}
+			if err == io.EOF {
+				return 0, nil, nil, nil, errSelectIntoNoData
+			}
 			return 0, nil, nil, nil, err
 		}
 		if _, err = rowIter.Next(ctx); err != io.EOF {
 			if rErr := rowIter.Close(ctx); rErr != nil {
 				return 0, nil, nil, nil, rErr
+			}
+			if err == nil {
+				err = sql.ErrMoreThanOneRow.New()
 			}
 			return 0, nil, nil, nil, err
 		}
