@@ -21,6 +21,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/dolthub/go-mysql-server/sql/plan"
+	"github.com/dolthub/go-mysql-server/sql/procedures"
 	"github.com/dolthub/go-mysql-server/sql/transform"
 )
 
@@ -412,7 +413,10 @@ func isEvaluable(ctx *sql.Context, e sql.Expression) bool {
 		case *expression.GetField, *expression.UnresolvedColumn,
 			*plan.Subquery,
 			*expression.BindVar,
-			*expression.ProcedureParam:
+			*expression.ProcedureParam,
+			// An interpreted expression, such as a stored function call, runs statements through the engine, which
+			// it isn't given until the end of analysis, and runs each time it's evaluated.
+			procedures.InterpreterExpr:
 			hasUnevaluable = true
 			return false
 		default:

@@ -94,6 +94,10 @@ func getBatchesForNode(scope *plan.Scope, node sql.Node, qFlags *sql.QueryFlags)
 							Id:    applyHashInId,
 							Apply: applyHashIn,
 						},
+						{
+							Id:    interpreterId,
+							Apply: interpreter,
+						},
 					},
 				},
 				{
@@ -138,6 +142,10 @@ func getBatchesForNode(scope *plan.Scope, node sql.Node, qFlags *sql.QueryFlags)
 						{
 							Id:    applyHashInId,
 							Apply: applyHashIn,
+						},
+						{
+							Id:    interpreterId,
+							Apply: interpreter,
 						},
 					},
 				},
@@ -224,6 +232,10 @@ func getBatchesForNode(scope *plan.Scope, node sql.Node, qFlags *sql.QueryFlags)
 						{
 							Id:    assignRoutinesId,
 							Apply: assignRoutines,
+						},
+						{
+							Id:    interpreterId,
+							Apply: interpreter,
 						},
 					},
 				},

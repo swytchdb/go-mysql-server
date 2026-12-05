@@ -21,11 +21,17 @@ import (
 	"github.com/dolthub/go-mysql-server/sql/transform"
 )
 
-// interpreter hands the engine to any interpreter expressions.
+// interpreter hands the engine to any interpreter nodes and expressions, including those in subqueries.
 func interpreter(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope, sel RuleSelector, qFlags *sql.QueryFlags) (sql.Node, transform.TreeIdentity, error) {
+	return setStatementRunners(ctx, a.Runner, n)
+}
+
+// setStatementRunners hands |runner| to the interpreter nodes and expressions in |n|. The plans of subqueries are
+// analyzed before this rule runs, so their expressions are handled here too, as are those of opaque nodes.
+func setStatementRunners(ctx *sql.Context, runner sql.StatementRunner, n sql.Node) (sql.Node, transform.TreeIdentity, error) {
 	newNode, sameNode, err := transform.Node(ctx, n, func(ctx *sql.Context, node sql.Node) (sql.Node, transform.TreeIdentity, error) {
 		if interp, ok := node.(procedures.InterpreterNode); ok {
-			return interp.SetStatementRunner(ctx, a.Runner), transform.NewTree, nil
+			return interp.SetStatementRunner(ctx, runner), transform.NewTree, nil
 		}
 		return node, transform.SameTree, nil
 	})
@@ -33,9 +39,19 @@ func interpreter(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope, s
 		return nil, transform.SameTree, err
 	}
 
-	newNode, sameExpr, err := transform.NodeExprs(ctx, newNode, func(ctx *sql.Context, expr sql.Expression) (sql.Expression, transform.TreeIdentity, error) {
-		if interp, ok := expr.(procedures.InterpreterExpr); ok {
-			return interp.SetStatementRunner(ctx, a.Runner), transform.NewTree, nil
+	newNode, sameExpr, err := transform.NodeExprsWithOpaque(ctx, newNode, func(ctx *sql.Context, expr sql.Expression) (sql.Expression, transform.TreeIdentity, error) {
+		switch e := expr.(type) {
+		case procedures.InterpreterExpr:
+			return e.SetStatementRunner(ctx, runner), transform.NewTree, nil
+		case *plan.Subquery:
+			query, same, err := setStatementRunners(ctx, runner, e.Query)
+			if err != nil {
+				return nil, transform.SameTree, err
+			}
+			if same {
+				return e, transform.SameTree, nil
+			}
+			return e.WithQuery(query), transform.NewTree, nil
 		}
 		return expr, transform.SameTree, nil
 	})

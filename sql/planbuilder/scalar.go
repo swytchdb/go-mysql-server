@@ -245,6 +245,13 @@ func (b *Builder) buildScalar(inScope *scope, e ast.Expr) (ex sql.Expression) {
 			}
 			return args
 		}
+		// As in MySQL, a name qualified with a database names a stored function in that database, even when a
+		// built-in function has the same name.
+		if schemaName != "" {
+			if sf := b.buildStoredFunction(inScope, schemaName, name, v); sf != nil {
+				return sf
+			}
+		}
 		if name == "name_const" {
 			return b.buildNameConst(inScope, v)
 		} else if name == "icu_version" {
@@ -262,6 +269,13 @@ func (b *Builder) buildScalar(inScope *scope, e ast.Expr) (ex sql.Expression) {
 		}
 
 		f, ok := b.cat.Function(b.ctx, schemaName, name)
+		if !ok && schemaName == "" {
+			// Without a database name, built-in functions take precedence over stored functions, which are found in the
+			// current database.
+			if sf := b.buildStoredFunction(inScope, b.ctx.GetCurrentDatabase(), name, v); sf != nil {
+				return sf
+			}
+		}
 		if !ok {
 			// check if this a table function accidentally used in a scalar context
 			_, ok := b.cat.TableFunction(b.ctx, name)

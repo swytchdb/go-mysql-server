@@ -140,6 +140,9 @@ func (b *Builder) buildDDL(inScope *scope, subQuery string, fullQuery string, c 
 		if c.ProcedureSpec != nil {
 			return b.buildCreateProcedure(inScope, subQuery, fullQuery, c)
 		}
+		if c.FunctionSpec != nil {
+			return b.buildCreateFunction(inScope, subQuery, c)
+		}
 		if c.EventSpec != nil {
 			return b.buildCreateEvent(inScope, subQuery, fullQuery, c)
 		}
@@ -165,6 +168,14 @@ func (b *Builder) buildDDL(inScope *scope, subQuery string, fullQuery string, c 
 			}
 			procName := c.ProcedureSpec.ProcName.Name.String()
 			outScope.node = plan.NewDropProcedure(b.resolveDb(dbName), procName, c.IfExists)
+			return
+		}
+		if c.FunctionSpec != nil {
+			dbName := c.FunctionSpec.FuncName.Qualifier.String()
+			if dbName == "" {
+				dbName = b.ctx.GetCurrentDatabase()
+			}
+			outScope.node = plan.NewDropFunction(b.resolveDb(dbName), c.FunctionSpec.FuncName.Name.String(), c.IfExists)
 			return
 		}
 		if c.EventSpec != nil {
@@ -1023,6 +1034,9 @@ func (b *Builder) convertConstraintDefinition(inScope *scope, cd *ast.Constraint
 		var c sql.Expression
 		if chConstraint.Expr != nil {
 			c = b.buildScalar(inScope, chConstraint.Expr)
+			if name := storedFunctionIn(b.ctx, c); name != "" {
+				b.handleErr(sql.ErrCheckConstraintDisallowedFunction.New(cd.Name, name))
+			}
 		}
 
 		return &sql.CheckConstraint{
@@ -1372,6 +1386,7 @@ func (b *Builder) buildAlterDefault(inScope *scope, ddl *ast.DDL, table *plan.Re
 		for _, c := range table.Schema(b.ctx) {
 			if strings.EqualFold(c.Name, ddl.DefaultSpec.Column.String()) {
 				defaultExpr := b.convertDefaultExpression(inScope, ddl.DefaultSpec.Value, c.Name, c.Type, c.Nullable)
+				b.rejectStoredFunctions(&sql.Column{Name: c.Name, Default: defaultExpr})
 				defSet := plan.NewAlterDefaultSet(table.Database(), table, ddl.DefaultSpec.Column.String(), defaultExpr)
 				outScope.node = b.modifySchemaTarget(inScope, defSet, table.Schema(b.ctx))
 				return
@@ -1685,6 +1700,10 @@ func (b *Builder) tableSpecToSchema(inScope, outScope *scope, db sql.Database, t
 		}
 	}
 
+	for _, col := range schema {
+		b.rejectStoredFunctions(col)
+	}
+
 	for i, onUpdateExpr := range updates {
 		schema[i].OnUpdate = b.convertDefaultExpression(outScope, onUpdateExpr, schema[i].Name, schema[i].Type, schema[i].Nullable)
 		err := validateOnUpdateExprs(schema[i])
@@ -1906,6 +1925,7 @@ func (b *Builder) resolveSchemaDefaults(inScope *scope, schema sql.Schema) sql.S
 			col.Default = b.resolveColumnDefaultExpression(inScope, col, col.Default)
 			col.Generated = b.resolveColumnDefaultExpression(inScope, col, col.Generated)
 			col.OnUpdate = b.resolveColumnDefaultExpression(inScope, col, col.OnUpdate)
+			b.rejectStoredFunctions(col)
 		}
 	} else {
 		for _, part := range partitions {
@@ -1919,6 +1939,7 @@ func (b *Builder) resolveSchemaDefaults(inScope *scope, schema sql.Schema) sql.S
 				col.Default = b.resolveColumnDefaultExpression(subScope, col, col.Default)
 				col.Generated = b.resolveColumnDefaultExpression(subScope, col, col.Generated)
 				col.OnUpdate = b.resolveColumnDefaultExpression(subScope, col, col.OnUpdate)
+				b.rejectStoredFunctions(col)
 			}
 		}
 	}

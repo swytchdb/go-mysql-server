@@ -17,6 +17,10 @@ package information_schema
 import (
 	"bytes"
 	"fmt"
+	"sort"
+	"strings"
+
+	ast "github.com/dolthub/vitess/go/vt/sqlparser"
 
 	. "github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/mysql_db"
@@ -238,9 +242,125 @@ func routinesRowIter(ctx *Context, c Catalog, p map[string][]*plan.Procedure) (R
 		}
 	}
 
-	// TODO: need to add FUNCTIONS routine_type
+	functionRows, err := storedFunctionRoutineRows(ctx, c, privSet, sqlMode, characterSetClient, collationConnection)
+	if err != nil {
+		return nil, err
+	}
+	rows = append(rows, functionRows...)
 
 	return RowsToRowIter(rows...), nil
+}
+
+// storedFunctionRoutineRows returns the information_schema.ROUTINES rows of the stored functions in every
+// StoredFunctionDatabase.
+func storedFunctionRoutineRows(ctx *Context, c Catalog, privSet PrivilegeSet, sqlMode string, characterSetClient, collationConnection any) ([]Row, error) {
+	var rows []Row
+	for _, db := range c.AllDatabases(ctx) {
+		if !hasRoutinePrivsOnDB(privSet, db.Name()) {
+			continue
+		}
+		sfdb, ok := db.(StoredFunctionDatabase)
+		if !ok {
+			continue
+		}
+		functions, err := sfdb.GetStoredFunctions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		sort.Slice(functions, func(i, j int) bool {
+			return functions[i].Name < functions[j].Name
+		})
+		dbCollation := plan.GetDatabaseCollation(ctx, db)
+		for _, function := range functions {
+			stmt, err := ast.Parse(function.CreateStatement)
+			if err != nil {
+				continue
+			}
+			ddl, ok := stmt.(*ast.DDL)
+			if !ok || ddl.FunctionSpec == nil {
+				continue
+			}
+			spec := ddl.FunctionSpec
+			returnType, err := types.ColumnTypeToType(&spec.Returns)
+			if err != nil {
+				continue
+			}
+			dtdId, dataType := getDtdIdAndDataType(returnType)
+			numericPrecision, numericScale := getColumnPrecisionAndScale(returnType)
+			charName, collName, charMaxLen, charOctetLen := getCharAndCollNamesAndCharMaxAndOctetLens(ctx, returnType)
+			var datetimePrecision any
+			if dtp, ok := returnType.(DatetimeType); ok {
+				datetimePrecision = dtp.Precision()
+			}
+
+			routineDef := ""
+			if start, end := ddl.SubStatementPositionStart, ddl.SubStatementPositionEnd; start >= 0 && start <= end && end <= len(function.CreateStatement) {
+				routineDef = strings.TrimSpace(function.CreateStatement[start:end])
+			}
+			securityType := "DEFINER"
+			isDeterministic := "NO"
+			sqlDataAccess := "CONTAINS SQL"
+			comment := ""
+			for _, ch := range spec.Characteristics {
+				switch ch.Type {
+				case ast.CharacteristicValue_Deterministic:
+					isDeterministic = "YES"
+				case ast.CharacteristicValue_NotDeterministic:
+					isDeterministic = "NO"
+				case ast.CharacteristicValue_ContainsSql:
+					sqlDataAccess = "CONTAINS SQL"
+				case ast.CharacteristicValue_NoSql:
+					sqlDataAccess = "NO SQL"
+				case ast.CharacteristicValue_ReadsSqlData:
+					sqlDataAccess = "READS SQL DATA"
+				case ast.CharacteristicValue_ModifiesSqlData:
+					sqlDataAccess = "MODIFIES SQL DATA"
+				case ast.CharacteristicValue_SqlSecurityInvoker:
+					securityType = "INVOKER"
+				case ast.CharacteristicValue_Comment:
+					comment = ch.Comment
+				}
+			}
+			mode := function.SqlMode
+			if mode == "" {
+				mode = sqlMode
+			}
+			rows = append(rows, Row{
+				function.Name,                 // specific_name NOT NULL
+				"def",                         // routine_catalog
+				db.Name(),                     // routine_schema
+				function.Name,                 // routine_name NOT NULL
+				"FUNCTION",                    // routine_type NOT NULL
+				dataType,                      // data_type
+				charMaxLen,                    // character_maximum_length
+				charOctetLen,                  // character_octet_length
+				numericPrecision,              // numeric_precision
+				numericScale,                  // numeric_scale
+				datetimePrecision,             // datetime_precision
+				charName,                      // character_set_name
+				collName,                      // collation_name
+				dtdId,                         // dtd_identifier
+				"SQL",                         // routine_body NOT NULL
+				routineDef,                    // routine_definition
+				nil,                           // external_name
+				"SQL",                         // external_language NOT NULL
+				"SQL",                         // parameter_style NOT NULL
+				isDeterministic,               // is_deterministic NOT NULL
+				sqlDataAccess,                 // sql_data_access NOT NULL
+				nil,                           // sql_path
+				securityType,                  // security_type NOT NULL
+				function.CreatedAt.UTC(),      // created NOT NULL
+				function.ModifiedAt.UTC(),     // last_altered NOT NULL
+				mode,                          // sql_mode NOT NULL
+				comment,                       // routine_comment NOT NULL
+				removeBackticks(spec.Definer), // definer NOT NULL
+				characterSetClient,            // character_set_client NOT NULL
+				collationConnection,           // collation_connection NOT NULL
+				dbCollation.String(),          // database_collation NOT NULL
+			})
+		}
+	}
+	return rows, nil
 }
 
 // parametersRowIter implements the sql.RowIter for the information_schema.PARAMETERS table.

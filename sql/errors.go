@@ -226,6 +226,47 @@ var (
 	// ErrSetAutocommitInSubStatement is returned when a statement that runs as part of another statement sets autocommit.
 	ErrSetAutocommitInSubStatement = newMySQLKind("Not allowed to set autocommit from a stored function or trigger", 1445, mysql.SSUnknownSQLState)
 
+	// ErrStoredFunctionsNotSupported is returned when creating or dropping a stored function in a database that doesn't
+	// implement StoredFunctionDatabase.
+	ErrStoredFunctionsNotSupported = errors.NewKind(`database "%s" doesn't support stored functions`)
+
+	// ErrStoredFunctionAlreadyExists is returned when creating a stored function whose name is taken.
+	ErrStoredFunctionAlreadyExists = newMySQLKind("FUNCTION %s already exists", 1304, "42000")
+
+	// ErrStoredFunctionDoesNotExist is returned when calling or dropping a stored function that doesn't exist. The
+	// name is qualified with its database.
+	ErrStoredFunctionDoesNotExist = newMySQLKind("FUNCTION %s does not exist", 1305, "42000")
+
+	// ErrStoredFunctionArgumentCount is returned when a stored function is called with the wrong number of arguments.
+	ErrStoredFunctionArgumentCount = newMySQLKind("Incorrect number of arguments for FUNCTION %s; expected %d, got %d", 1318, "42000")
+
+	// ErrStoredFunctionNoReturn is returned when creating a stored function whose body has no RETURN statement.
+	ErrStoredFunctionNoReturn = newMySQLKind("No RETURN found in FUNCTION %s", 1320, "42000")
+
+	// ErrStoredFunctionEndedWithoutReturn is returned when a stored function's body finishes without running a RETURN.
+	ErrStoredFunctionEndedWithoutReturn = newMySQLKind("FUNCTION %s ended without RETURN", 1321, "2F005")
+
+	// ErrStoredFunctionResultSet is returned when creating a stored function with a statement that returns a result set.
+	ErrStoredFunctionResultSet = newMySQLKind("Not allowed to return a result set from a function", 1415, "0A000")
+
+	// ErrReturnOutsideFunction is returned for a RETURN statement in a stored procedure, trigger or event.
+	ErrReturnOutsideFunction = newMySQLKind("RETURN is only allowed in a FUNCTION", 1313, "42000")
+
+	// ErrDynamicSqlInStoredFunction is returned when creating a stored function that prepares or executes statements.
+	ErrDynamicSqlInStoredFunction = newMySQLKind("Dynamic SQL is not allowed in stored function or trigger", 1336, "0A000")
+
+	// ErrRecursiveStoredFunction is returned when a stored function calls itself, directly or indirectly.
+	ErrRecursiveStoredFunction = newMySQLKind("Recursive stored functions and triggers are not allowed.", 1424, mysql.SSUnknownSQLState)
+
+	// ErrColumnDefaultDisallowedFunction is returned when a column default expression calls a stored function.
+	ErrColumnDefaultDisallowedFunction = newMySQLKind("Default value expression of column '%s' contains a disallowed function: `%s`.", 3770, mysql.SSUnknownSQLState)
+
+	// ErrGeneratedColumnDisallowedFunction is returned when a generated column expression calls a stored function.
+	ErrGeneratedColumnDisallowedFunction = newMySQLKind("Expression of generated column '%s' contains a disallowed function: `%s`.", 3763, mysql.SSUnknownSQLState)
+
+	// ErrCheckConstraintDisallowedFunction is returned when a check constraint expression calls a stored function.
+	ErrCheckConstraintDisallowedFunction = newMySQLKind("An expression of a check constraint '%s' contains disallowed function: `%s`.", 3814, mysql.SSUnknownSQLState)
+
 	// ErrStoredProceduresNotSupported is returned when attempting to create a stored procedure on a database that doesn't support them.
 	ErrStoredProceduresNotSupported = errors.NewKind(`database "%s" doesn't support stored procedures`)
 
@@ -856,7 +897,7 @@ var (
 	ErrUnexpectedNilRow = errors.NewKind("unexpected nil row")
 
 	// ErrMoreThanOneRow is returned when the result consists of multiple rows, when only one row is expected
-	ErrMoreThanOneRow = errors.NewKind("Result consisted of more than one row")
+	ErrMoreThanOneRow = newMySQLKind("Result consisted of more than one row", mysql.ERTooManyRows, "42000")
 
 	// ErrColumnNumberDoesNotMatch is returned when the number of columns in result does not match expected number of variables
 	ErrColumnNumberDoesNotMatch = errors.NewKind("The used SELECT statements have a different number of columns")

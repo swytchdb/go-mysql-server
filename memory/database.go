@@ -47,6 +47,7 @@ var _ sql.TableDropper = (*Database)(nil)
 var _ sql.TableRenamer = (*Database)(nil)
 var _ sql.TriggerDatabase = (*Database)(nil)
 var _ sql.StoredProcedureDatabase = (*Database)(nil)
+var _ sql.StoredFunctionDatabase = (*Database)(nil)
 var _ sql.EventDatabase = (*Database)(nil)
 var _ sql.ViewDatabase = (*Database)(nil)
 var _ sql.CollatedDatabase = (*Database)(nil)
@@ -62,6 +63,7 @@ type BaseDatabase struct {
 	name             string
 	triggers         []sql.TriggerDefinition
 	storedProcedures []sql.StoredProcedureDetails
+	storedFunctions  []sql.StoredFunctionDetails
 	events           []sql.EventDefinition
 	collation        sql.CollationID
 }
@@ -477,6 +479,43 @@ func (d *BaseDatabase) DropStoredProcedure(ctx *sql.Context, name string) error 
 		return sql.ErrStoredProcedureDoesNotExist.New(name)
 	}
 	return nil
+}
+
+// GetStoredFunction implements sql.StoredFunctionDatabase
+func (d *BaseDatabase) GetStoredFunction(ctx *sql.Context, name string) (sql.StoredFunctionDetails, bool, error) {
+	for _, sfd := range d.storedFunctions {
+		if strings.EqualFold(name, sfd.Name) {
+			return sfd, true, nil
+		}
+	}
+	return sql.StoredFunctionDetails{}, false, nil
+}
+
+// GetStoredFunctions implements sql.StoredFunctionDatabase
+func (d *BaseDatabase) GetStoredFunctions(ctx *sql.Context) ([]sql.StoredFunctionDetails, error) {
+	return append([]sql.StoredFunctionDetails(nil), d.storedFunctions...), nil
+}
+
+// SaveStoredFunction implements sql.StoredFunctionDatabase
+func (d *BaseDatabase) SaveStoredFunction(ctx *sql.Context, sfd sql.StoredFunctionDetails) error {
+	for _, existing := range d.storedFunctions {
+		if strings.EqualFold(existing.Name, sfd.Name) {
+			return sql.ErrStoredFunctionAlreadyExists.New(sfd.Name)
+		}
+	}
+	d.storedFunctions = append(d.storedFunctions, sfd)
+	return nil
+}
+
+// DropStoredFunction implements sql.StoredFunctionDatabase
+func (d *BaseDatabase) DropStoredFunction(ctx *sql.Context, name string) error {
+	for i, sfd := range d.storedFunctions {
+		if strings.EqualFold(sfd.Name, name) {
+			d.storedFunctions = append(d.storedFunctions[:i:i], d.storedFunctions[i+1:]...)
+			return nil
+		}
+	}
+	return sql.ErrStoredFunctionDoesNotExist.New(d.name + "." + name)
 }
 
 // GetEvent implements sql.EventDatabase

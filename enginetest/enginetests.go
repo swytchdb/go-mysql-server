@@ -6022,6 +6022,13 @@ func TestPrimaryKeysScriptsPrepared(t *testing.T, harness Harness) {
 	testScriptTests(t, harness, queries.PrimaryKeysScriptTests, true)
 }
 
+// TestStoredFunctions tests stored functions, created with CREATE FUNCTION.
+func TestStoredFunctions(t *testing.T, harness Harness) {
+	for _, script := range queries.StoredFunctionTests {
+		TestScript(t, harness, script)
+	}
+}
+
 func TestStoredProceduresPrepared(t *testing.T, harness Harness) {
 	testScriptTests(t, harness, queries.ProcedureLogicTests, true)
 	testScriptTests(t, harness, queries.ProcedureCallTests, true)

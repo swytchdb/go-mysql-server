@@ -175,6 +175,11 @@ type InterpreterScopeDetails struct {
 // general purpose.
 type InterpreterStack struct {
 	stack *Stack[*InterpreterScopeDetails]
+	// function is set for the body of a stored function. Its variables are its parameters and what it declares,
+	// never the session's stored procedure parameters.
+	function bool
+	// returnValue is the value of the RETURN statement that ended a stored function.
+	returnValue any
 }
 
 // NewInterpreterStack creates a new InterpreterStack.
@@ -356,6 +361,13 @@ func (is *InterpreterStack) PushScope() {
 
 		labels: make(map[string]int),
 	})
+}
+
+// popAllScopes removes every scope, closing their open cursors.
+func (is *InterpreterStack) popAllScopes(ctx *sql.Context) {
+	for !is.stack.Empty() {
+		is.PopScope(ctx)
+	}
 }
 
 // PopScope removes the current scope.

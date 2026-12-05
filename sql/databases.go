@@ -289,6 +289,24 @@ type StoredProcedureDatabase interface {
 	DropStoredProcedure(ctx *Context, name string) error
 }
 
+// StoredFunctionDatabase is a database that supports the creation and execution of stored functions. As for stored
+// procedures, the engine handles all parsing and execution, and integrators only need to store and retrieve
+// StoredFunctionDetails. Stored functions and stored procedures are separate namespaces: a database may have a function
+// and a procedure with the same name.
+type StoredFunctionDatabase interface {
+	Database
+	// GetStoredFunction returns the StoredFunctionDetails with the given name, without regard to case.
+	GetStoredFunction(ctx *Context, name string) (StoredFunctionDetails, bool, error)
+	// GetStoredFunctions returns all StoredFunctionDetails for the database.
+	GetStoredFunctions(ctx *Context) ([]StoredFunctionDetails, error)
+	// SaveStoredFunction stores the given StoredFunctionDetails. It returns ErrStoredFunctionAlreadyExists if the
+	// database has a stored function with the same name, without regard to case.
+	SaveStoredFunction(ctx *Context, sfd StoredFunctionDetails) error
+	// DropStoredFunction removes the stored function with the given name, without regard to case. It returns
+	// ErrStoredFunctionDoesNotExist if there is none.
+	DropStoredFunction(ctx *Context, name string) error
+}
+
 // EventDatabase is a database that supports the creation and execution of events. The engine will
 // handle execution logic for events. Integrators only need to store and retrieve EventDefinition.
 type EventDatabase interface {
