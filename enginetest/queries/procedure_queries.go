@@ -109,6 +109,110 @@ END`,
 		},
 	},
 	{
+		// Results checked against MySQL 8.0.
+		Name: "SELECT ... INTO that finds no rows raises NOT FOUND",
+		SetUpScript: []string{
+			"CREATE TABLE empty_t (x INT);",
+			"CREATE TABLE two_t (x INT);",
+			"INSERT INTO two_t VALUES (1), (2);",
+			`CREATE PROCEDURE no_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE continue_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = 99;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE exit_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	BEGIN
+		DECLARE EXIT HANDLER FOR NOT FOUND SET v = 42;
+		SELECT x INTO v FROM empty_t;
+		SET v = 1;
+	END;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE exception_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE both_handlers() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = 6;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE handler_each_time() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET v = v + 100;
+	SELECT x INTO v FROM empty_t WHERE x > 0;
+	SELECT x INTO v FROM two_t WHERE x = 2;
+	SELECT x INTO v FROM empty_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE two_rows() BEGIN
+	DECLARE v INT DEFAULT 7;
+	SELECT x INTO v FROM two_t;
+	SELECT v;
+END`,
+			`CREATE PROCEDURE two_rows_handler() BEGIN
+	DECLARE v INT DEFAULT 7;
+	DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v = 5;
+	SELECT x INTO v FROM two_t;
+	SELECT v;
+END`,
+			"CREATE PROCEDURE last_no_rows() SELECT x INTO @v FROM empty_t;",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// Without a handler, the variable keeps its value, and the procedure continues.
+				Query:    "CALL no_handler();",
+				Expected: []sql.Row{{7}},
+			},
+			{
+				Query:    "CALL continue_handler();",
+				Expected: []sql.Row{{99}},
+			},
+			{
+				Query:    "CALL exit_handler();",
+				Expected: []sql.Row{{42}},
+			},
+			{
+				// NOT FOUND isn't an exception.
+				Query:    "CALL exception_handler();",
+				Expected: []sql.Row{{7}},
+			},
+			{
+				Query:    "CALL both_handlers();",
+				Expected: []sql.Row{{6}},
+			},
+			{
+				Query:    "CALL handler_each_time();",
+				Expected: []sql.Row{{102}},
+			},
+			{
+				Query:       "CALL two_rows();",
+				ExpectedErr: sql.ErrMoreThanOneRow,
+			},
+			{
+				Query:    "CALL two_rows_handler();",
+				Expected: []sql.Row{{5}},
+			},
+			{
+				Query:                 "CALL last_no_rows();",
+				Expected:              []sql.Row{{types.NewOkResult(0)}},
+				ExpectedWarning:       1329,
+				ExpectedWarningsCount: 1,
+			},
+		},
+	},
+	{
 		// When a loop is executed once before the first evaluation of the loop condition, we expect the stored
 		// procedure to return the last result set from that first loop execution.
 		Name: "REPEAT with OnceBefore returns first loop evaluation result set",

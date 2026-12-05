@@ -42,6 +42,7 @@ func TestSQLErrorCast(t *testing.T) {
 		{err: ErrInTrigger.Wrap(fmt.Errorf("generic error"), "trg"), code: mysql.ERUnknownError},
 		{err: ErrRegexpTimeOut.New(), code: mysql.ERRegexpTimeOut, sqlState: mysql.SSUnknownSQLState},
 		{err: ErrRegexpStackOverflow.New(), code: mysql.ERRegexpStackOverflow, sqlState: mysql.SSUnknownSQLState},
+		{ErrMoreThanOneRow.New(), mysql.ERTooManyRows, "42000"},
 	}
 
 	for _, test := range tests {
