@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/types"
@@ -138,7 +139,18 @@ func (iv *InterpreterVariable) ToAST() ast.Expr {
 		}
 	}
 	if types.IsFloat(iv.Type) {
-		return ast.NewFloatVal([]byte(strconv.FormatFloat(iv.Value.(float64), 'f', -1, 64)))
+		switch val := iv.Value.(type) {
+		case float32:
+			return ast.NewFloatVal([]byte(strconv.FormatFloat(float64(val), 'f', -1, 32)))
+		case float64:
+			return ast.NewFloatVal([]byte(strconv.FormatFloat(val, 'f', -1, 64)))
+		}
+	}
+	if t, ok := iv.Value.(time.Time); ok {
+		if types.IsDateType(iv.Type) {
+			return ast.NewStrVal([]byte(t.Format("2006-01-02")))
+		}
+		return ast.NewStrVal([]byte(t.Format("2006-01-02 15:04:05.999999")))
 	}
 	return ast.NewStrVal([]byte(fmt.Sprintf("%s", iv.Value)))
 }
