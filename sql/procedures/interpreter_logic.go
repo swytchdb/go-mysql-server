@@ -502,9 +502,11 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 			return counter, sch, rowIter, rowIter, nil
 		}
 
+		// The operation runs again in a loop, so its statement keeps its INTO.
 		selectInto := selectStmt.Into
-		selectStmt.Into = nil
-		schema, rowIter, _, err := runner.QueryWithBindings(ctx, "", selectStmt, nil, nil)
+		selectWithoutInto := *selectStmt
+		selectWithoutInto.Into = nil
+		schema, rowIter, _, err := runner.QueryWithBindings(ctx, "", &selectWithoutInto, nil, nil)
 		if err != nil {
 			return 0, nil, nil, nil, err
 		}
@@ -541,12 +543,14 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 					return 0, nil, nil, nil, err
 				}
 			}
-			err = stack.SetVariable(intoVar, row[i])
-			if err != nil {
-				err = ctx.Session.SetStoredProcParam(intoVar, row[i])
+			if found, err := assignVariable(ctx, stack, intoVar, row[i]); found || err != nil {
 				if err != nil {
 					return 0, nil, nil, nil, err
 				}
+				continue
+			}
+			if err = ctx.Session.SetStoredProcParam(intoVar, row[i]); err != nil {
+				return 0, nil, nil, nil, err
 			}
 		}
 
@@ -756,9 +760,12 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 				}
 				continue
 			}
-			err = stack.SetVariable(varName, row[i])
+			found, err := assignVariable(ctx, stack, varName, row[i])
 			if err != nil {
 				return 0, nil, nil, nil, err
+			}
+			if !found {
+				return 0, nil, nil, nil, fmt.Errorf("variable `%s` could not be found", varName)
 			}
 		}
 
@@ -806,10 +813,12 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 			return 0, nil, nil, nil, err
 		}
 
-		err = stack.SetVariable(operation.Target, row[0])
+		found, err := assignVariable(ctx, stack, operation.Target, row[0])
 		if err != nil {
-			err = ctx.Session.SetStoredProcParam(operation.Target, row[0])
-			if err != nil {
+			return 0, nil, nil, nil, err
+		}
+		if !found {
+			if err = ctx.Session.SetStoredProcParam(operation.Target, row[0]); err != nil {
 				return 0, nil, nil, nil, err
 			}
 		}
@@ -940,6 +949,37 @@ func execOp(ctx *sql.Context, runner sql.StatementRunner, stack *InterpreterStac
 	}
 
 	return counter, nil, nil, nil, nil
+}
+
+// assignVariable sets the declared variable |name| to |val|, converted to the variable's type, as MySQL does. It returns
+// false if there is no such variable.
+func assignVariable(ctx *sql.Context, stack *InterpreterStack, name string, val any) (bool, error) {
+	iv := stack.GetVariable(name)
+	if iv == nil {
+		return false, nil
+	}
+	converted, _, err := iv.Type.Convert(ctx, val)
+	if err != nil {
+		return true, ConversionError(err, val, iv.Type, name)
+	}
+	iv.Value = converted
+	iv.HasBeenSet = true
+	return true, nil
+}
+
+// ConversionError returns the error for converting |val| to |typ| for |column|, a routine's variable, parameter or
+// result, as INSERT reports it for a table column.
+func ConversionError(err error, val any, typ sql.Type, column string) error {
+	switch {
+	case sql.ErrTruncatedIncorrect.Is(err):
+		return sql.ErrInvalidValue.New(val, typ.String())
+	case types.ErrLengthBeyondLimit.Is(err):
+		if b, ok := val.([]byte); ok {
+			val = string(b)
+		}
+		return types.ErrLengthBeyondLimit.New(val, column)
+	}
+	return err
 }
 
 // Call runs the contained operations on the given runner.

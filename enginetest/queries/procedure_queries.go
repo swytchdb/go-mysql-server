@@ -22,6 +22,94 @@ import (
 var ProcedureLogicTests = []ScriptTest{
 	{
 		// Results checked against MySQL 8.0.
+		Name: "values of procedure variables",
+		SetUpScript: []string{
+			"CREATE TABLE t (x INT);",
+			"INSERT INTO t VALUES (1), (2), (3);",
+			`CREATE PROCEDURE loop_into() BEGIN
+	DECLARE i INT DEFAULT 0;
+	DECLARE n INT;
+	DECLARE acc VARCHAR(20) DEFAULT '';
+	WHILE i < 3 DO
+		SET i = i + 1;
+		SELECT COUNT(*) INTO n FROM t WHERE x <= i;
+		SET acc = CONCAT(acc, n);
+	END WHILE;
+	SELECT acc;
+END`,
+			`CREATE PROCEDURE assign_converts() BEGIN
+	DECLARE v INT;
+	DECLARE w DECIMAL(5,2);
+	SET v = 2.7;
+	SELECT 1/3 INTO w;
+	SELECT v, w, v + 1;
+END`,
+			`CREATE PROCEDURE assign_too_long() BEGIN
+	DECLARE s VARCHAR(3);
+	SET s = 'abcdef';
+	SELECT s;
+END`,
+			`CREATE PROCEDURE dates(d DATE, dt DATETIME) BEGIN
+	DECLARE e DATE DEFAULT '2024-02-28';
+	SELECT d, dt, e, DATEDIFF(dt, d), e = '2024-02-28';
+END`,
+			`CREATE PROCEDURE floats() BEGIN
+	DECLARE f FLOAT;
+	DECLARE g DOUBLE;
+	SET f = 1.5;
+	SELECT 2.25 INTO g;
+	SELECT CONCAT(f, ' ', g, ' ', f + g);
+END`,
+			`CREATE PROCEDURE fetch_converts() BEGIN
+	DECLARE done INT DEFAULT 0;
+	DECLARE v INT;
+	DECLARE acc INT DEFAULT 0;
+	DECLARE c CURSOR FOR SELECT x / 2 FROM t ORDER BY x;
+	DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+	OPEN c;
+	l: LOOP
+		FETCH c INTO v;
+		IF done THEN
+			LEAVE l;
+		END IF;
+		SET acc = acc * 10 + v;
+	END LOOP;
+	CLOSE c;
+	SELECT acc;
+END`,
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				// SELECT ... INTO assigns in every iteration of the loop.
+				Query:    "CALL loop_into();",
+				Expected: []sql.Row{{"123"}},
+			},
+			{
+				// Assigned values are converted to the type of the variable.
+				Query:    "CALL assign_converts();",
+				Expected: []sql.Row{{3, "0.33", 4}},
+			},
+			{
+				Query:       "CALL assign_too_long();",
+				ExpectedErr: types.ErrLengthBeyondLimit,
+			},
+			{
+				Query:    "CALL dates('2024-02-28', '2024-03-01 10:30:00');",
+				Expected: []sql.Row{{"2024-02-28", "2024-03-01 10:30:00", "2024-02-28", 2, true}},
+			},
+			{
+				Query:    "CALL floats();",
+				Expected: []sql.Row{{"1.5 2.25 3.75"}},
+			},
+			{
+				// 0.5, 1 and 1.5 are rounded to 1, 1 and 2.
+				Query:    "CALL fetch_converts();",
+				Expected: []sql.Row{{112}},
+			},
+		},
+	},
+	{
+		// Results checked against MySQL 8.0.
 		Name: "SELECT ... INTO that finds no rows raises NOT FOUND",
 		SetUpScript: []string{
 			"CREATE TABLE empty_t (x INT);",
@@ -3124,12 +3212,13 @@ END`,
 				Expected: []sql.Row{{25}},
 			},
 			{
+				// As in MySQL, adding to a date gives a date.
 				Query:    "CALL add_month('2001-09-11')",
-				Expected: []sql.Row{{"2001-10-11 00:00:00"}},
+				Expected: []sql.Row{{"2001-10-11"}},
 			},
 			{
 				Query:    "CALL add_month('2025-01-01')",
-				Expected: []sql.Row{{"2025-02-01 00:00:00"}},
+				Expected: []sql.Row{{"2025-02-01"}},
 			},
 		},
 	},
