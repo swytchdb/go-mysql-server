@@ -450,3 +450,46 @@ func getAllRows(t *testing.T, ctx *sql.Context, table sql.Table) []sql.Row {
 
 	return allRows
 }
+
+func TestOrdinalLookupUsesIndexOrder(t *testing.T) {
+	require := require.New(t)
+	db := memory.NewDatabase("db")
+	ctx := newContext(memory.NewDBProvider(db))
+	table := memory.NewTable(ctx, db.BaseDatabase, "t", sql.NewPrimaryKeySchema(sql.Schema{
+		{Name: "id", Source: "t", Type: types.Int64, PrimaryKey: true},
+		{Name: "v", Source: "t", Type: types.Int64},
+	}), nil)
+	require.NoError(table.CreateIndex(ctx, sql.IndexDef{Name: "idx_v", Columns: []sql.IndexColumn{{Name: "v"}}}))
+	first := sql.Row{int64(1), int64(20)}
+	second := sql.Row{int64(2), int64(10)}
+	require.NoError(table.Insert(ctx, second))
+	require.NoError(table.Insert(ctx, first))
+	indexes, err := table.GetIndexes(ctx)
+	require.NoError(err)
+	require.Len(indexes, 2)
+	for _, idx := range indexes {
+		want := []sql.Row{first, second}
+		if idx.ID() == "idx_v" {
+			want = []sql.Row{second, first}
+		}
+		for ordinal := 0; ordinal <= len(want); ordinal++ {
+			lookup, err := idx.(sql.OrdinalIndex).OrdinalLookup(ctx, uint64(ordinal))
+			require.NoError(err)
+			indexed := table.IndexedAccess(ctx, lookup)
+			parts, err := indexed.LookupPartitions(ctx, lookup)
+			require.NoError(err)
+			part, err := parts.Next(ctx)
+			require.NoError(err)
+			iter, err := indexed.PartitionRows(ctx, part)
+			require.NoError(err)
+			rows, err := sql.RowIterToRows(ctx, iter)
+			require.NoError(err)
+			require.NoError(parts.Close(ctx))
+			if ordinal == len(want) {
+				require.Empty(rows)
+			} else {
+				require.Equal([]sql.Row{want[ordinal]}, rows)
+			}
+		}
+	}
+}

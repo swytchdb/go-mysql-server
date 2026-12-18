@@ -313,6 +313,7 @@ type spatialRangePartitionIter struct {
 }
 
 type ordinalPartition struct {
+	index   *Index
 	ordinal uint64
 }
 
@@ -467,18 +468,24 @@ func (t *Table) PartitionRows(ctx *sql.Context, partition sql.Partition) (sql.Ro
 	filters := t.filters
 
 	if p, ok := partition.(ordinalPartition); ok {
-		numColumns := len(data.schema.Schema)
-		virtualCols := data.virtualColIndexes()
-		rem := p.ordinal
-		for _, key := range data.partitionKeys {
-			partRows := data.partitions[string(key)]
-			if rem < uint64(len(partRows)) {
-				row := normalizeRowForRead(partRows[rem], numColumns, virtualCols)
-				return sql.RowsToRowIter(projectRow(t.columns, row)), nil
-			}
-			rem -= uint64(len(partRows))
+		tree := data.rows
+		if p.index.ID() != "PRIMARY" {
+			tree = data.indexStorage[storageIndexName(p.index)]
 		}
-		return sql.RowsToRowIter(), nil
+		if tree == nil || p.ordinal >= uint64(tree.len()) {
+			return sql.RowsToRowIter(), nil
+		}
+		// The ordered tree has no rank lookup. Stop at the requested entry.
+		var row sql.Row
+		tree.ascend(func(item *orderedItem) bool {
+			if p.ordinal == 0 {
+				row = data.readRow(item.row)
+				return false
+			}
+			p.ordinal--
+			return true
+		})
+		return sql.RowsToRowIter(projectRow(t.columns, row)), nil
 	}
 
 	if vectorPartition, ok := partition.(*vectorPartitionIter); ok {
@@ -1627,7 +1634,7 @@ func (t *IndexedTable) LookupPartitions(ctx *sql.Context, lookup sql.IndexLookup
 	memIdx := lookup.Index.(*Index)
 
 	if lookup.IsOrdinalLookup {
-		return sql.PartitionsToPartitionIter(ordinalPartition{ordinal: lookup.Ordinal}), nil
+		return sql.PartitionsToPartitionIter(ordinalPartition{index: memIdx, ordinal: lookup.Ordinal}), nil
 	}
 
 	if lookup.VectorOrderAndLimit.OrderBy != nil {
