@@ -255,7 +255,7 @@ order by
 			"         │           ├─ group: \n" +
 			"         │           └─ LookupJoin (estimated cost=140.016 rows=42)\n" +
 			"         │               ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
-			"         │               │   ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
+			"         │               │   ├─ LookupJoin (estimated cost=198.051 rows=42)\n" +
 			"         │               │   │   ├─ Filter\n" +
 			"         │               │   │   │   ├─ (part.p_partkey = partsupp.ps_partkey)\n" +
 			"         │               │   │   │   └─ IndexedTableAccess(partsupp)\n" +
@@ -315,7 +315,7 @@ order by
 			"         │           ├─ group: \n" +
 			"         │           └─ LookupJoin (estimated cost=140.016 rows=42)\n" +
 			"         │               ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
-			"         │               │   ├─ LookupJoin (estimated cost=140.051 rows=42)\n" +
+			"         │               │   ├─ LookupJoin (estimated cost=198.051 rows=42)\n" +
 			"         │               │   │   ├─ Filter\n" +
 			"         │               │   │   │   ├─ (part.p_partkey = partsupp.ps_partkey)\n" +
 			"         │               │   │   │   └─ IndexedTableAccess(partsupp)\n" +

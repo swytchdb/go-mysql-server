@@ -19,6 +19,7 @@ import (
 	"math"
 
 	"github.com/dolthub/go-mysql-server/sql/expression"
+	"github.com/dolthub/go-mysql-server/sql/plan"
 	"github.com/dolthub/go-mysql-server/sql/transform"
 
 	"github.com/dolthub/go-mysql-server/sql"
@@ -67,97 +68,149 @@ func (c *coster) costRel(ctx *sql.Context, n RelExpr, s sql.StatsProvider) (floa
 		// Max1Row reads at most two rows from its child, and caches its result for repeated reads
 		return 2 * cpuCostFactor, nil
 	case JoinRel:
-		jp := n.JoinPrivate()
-		lBest := math.Max(1, float64(jp.Left.RelProps.GetStats().RowCount()))
-		rBest := math.Max(1, float64(jp.Right.RelProps.GetStats().RowCount()))
-
-		// TODO: this is not necessarily correct, since we push down filters into that index scan
-		// if a child is an index scan, the table scan will be more expensive
-		var err error
-		lTableScan := uint64(lBest)
-		rTableScan := uint64(rBest)
-
-		if iScan, ok := jp.Left.Best.(*IndexScan); ok {
-			lTableScan, err = s.RowCount(ctx, sql.TableSchemaName(iScan.Table.UnderlyingTable()), iScan.Table.Database().Name(), iScan.Table)
-			if err != nil {
-				lTableScan = defaultTableSize
-			}
+		cost, err := c.costJoin(ctx, n, s)
+		if err != nil {
+			return 0, err
 		}
-		if iScan, ok := jp.Right.Best.(*IndexScan); ok {
-			rTableScan, err = s.RowCount(ctx, sql.TableSchemaName(iScan.Table.UnderlyingTable()), iScan.Table.Database().Name(), iScan.Table)
-			if err != nil {
-				rTableScan = defaultTableSize
-			}
-		}
-
-		selfJoinCard := math.Max(1, float64(n.Group().RelProps.GetStats().RowCount()))
-
-		// DO NOT REMOVE THE REDUNDANT FLOAT64 CASTS
-		// THEY ARE NECESSARY TO ENSURE THE SAME COSTER BEHAVIOR OVER DIFFERENT OS AND HARDWARE
-		switch {
-		case jp.Op.IsInner():
-			// arbitrary +1 penalty, prefer lookup
-			return (lBest*rBest+1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
-		case jp.Op.IsHash():
-			if jp.Op.IsPartial() {
-				cost := lBest * (rBest / 2.0) * (seqIOCostFactor + cpuCostFactor)
-				return cost * .5, nil
-			}
-			return float64(lBest*(seqIOCostFactor+cpuCostFactor)) + float64(rBest)*(seqIOCostFactor+memCostFactor) + selfJoinCard*cpuCostFactor, nil
-		case jp.Op.IsCross():
-			return ((lBest*rBest)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor) * degeneratePenalty, nil
-		case jp.Op.IsLateral():
-			return (lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
-
-		case jp.Op.IsMerge():
-			// TODO memory overhead when not injective
-			// TODO lose index scan benefits, need to read whole table
-
-			if !n.(*MergeJoin).Injective {
-				// Injective is guarenteed to never iterate over multiple rows in memory.
-				// Otherwise O(k) where k is the key with the highest number of matches.
-				// Each comparison reduces the expected number of collisions on the comparator.
-				// TODO: better cost estimate for memory overhead
-				mergeCmtAdjustment := math.Max(0, 4-float64(n.(*MergeJoin).CmpCnt))
-				selfJoinCard += mergeCmtAdjustment
-			}
-
-			// cost is full left scan + full rightScan plus compute/memory overhead
-			// for this merge filter's cardinality
-			// TODO: estimate memory overhead
-			return float64(float64(lTableScan+rTableScan)*float64(seqIOCostFactor+cpuCostFactor)) + cpuCostFactor*selfJoinCard, nil
-		case jp.Op.IsLookup():
-			switch n := n.(type) {
-			case *LookupJoin:
-				if !n.Injective {
-					// partial index completion is undesirable
-					// TODO don't do this whe we have stats
-					selfJoinCard = math.Max(0, selfJoinCard+float64(indexCoverageAdjustment(n.Lookup)))
-				}
-
-				// read the whole left table and randIO into table equivalent to
-				// this join's output cardinality estimate
-				lCost := float64(lBest * seqIOCostFactor)
-				rCost := float64(1 + float64(math.Log(rBest)/indexLookupScalarFactor))
-				return float64(lCost*rCost) + float64(selfJoinCard*float64(randIOCostFactor+seqIOCostFactor)), nil
-			case *ConcatJoin:
-				return c.costConcatJoin(ctx, n, s)
-			}
-		case jp.Op.IsRange():
-			expectedNumberOfOverlappingJoins := rBest * perKeyCostReductionFactor
-			return lBest * expectedNumberOfOverlappingJoins * (seqIOCostFactor), nil
-		case jp.Op.IsPartial():
-			return lBest*seqIOCostFactor + lBest*(rBest/2.0)*(seqIOCostFactor+cpuCostFactor), nil
-		case jp.Op.IsFullOuter():
-			return ((lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor) * degeneratePenalty, nil
-		case jp.Op.IsLeftOuter():
-			return (lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
-		default:
-		}
-		return 0, fmt.Errorf("unhandled join type: %T (%s)", n, jp.Op)
+		return cost + residualScanCost(n), nil
 	default:
 		panic(fmt.Sprintf("coster does not support type: %T", n))
 	}
+}
+
+// Join costs use rows surviving the filter for probes, comparisons and output.
+func (c *coster) costJoin(ctx *sql.Context, n JoinRel, s sql.StatsProvider) (float64, error) {
+	jp := n.JoinPrivate()
+	lBest := math.Max(1, float64(jp.Left.RelProps.GetStats().RowCount()))
+	rBest := math.Max(1, float64(jp.Right.RelProps.GetStats().RowCount()))
+
+	selfJoinCard := math.Max(1, float64(n.Group().RelProps.GetStats().RowCount()))
+
+	// DO NOT REMOVE THE REDUNDANT FLOAT64 CASTS
+	// THEY ARE NECESSARY TO ENSURE THE SAME COSTER BEHAVIOR OVER DIFFERENT OS AND HARDWARE
+	switch {
+	case jp.Op.IsInner():
+		// arbitrary +1 penalty, prefer lookup
+		return (lBest*rBest+1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
+	case jp.Op.IsHash():
+		if jp.Op.IsPartial() {
+			cost := lBest * (rBest / 2.0) * (seqIOCostFactor + cpuCostFactor)
+			return cost * .5, nil
+		}
+		return float64(lBest*(seqIOCostFactor+cpuCostFactor)) + float64(rBest)*(seqIOCostFactor+memCostFactor) + selfJoinCard*cpuCostFactor, nil
+	case jp.Op.IsCross():
+		return ((lBest*rBest)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor) * degeneratePenalty, nil
+	case jp.Op.IsLateral():
+		return (lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
+
+	case jp.Op.IsMerge():
+		merge := n.(*MergeJoin)
+		lTableScan := mergeScanRows(ctx, s, jp.Left, merge.InnerScan, lBest)
+		rTableScan := mergeScanRows(ctx, s, jp.Right, merge.OuterScan, rBest)
+
+		if !merge.Injective {
+			// Injective is guarenteed to never iterate over multiple rows in memory.
+			// Otherwise O(k) where k is the key with the highest number of matches.
+			// Each comparison reduces the expected number of collisions on the comparator.
+			// TODO: better cost estimate for memory overhead
+			mergeCmtAdjustment := math.Max(0, 4-float64(merge.CmpCnt))
+			selfJoinCard += mergeCmtAdjustment
+		}
+
+		// cost is full left scan + full rightScan plus compute/memory overhead
+		// for this merge filter's cardinality
+		// TODO: estimate memory overhead
+		return float64(float64(lTableScan+rTableScan)*float64(seqIOCostFactor+cpuCostFactor)) + cpuCostFactor*selfJoinCard, nil
+	case jp.Op.IsLookup():
+		switch n := n.(type) {
+		case *LookupJoin:
+			if !n.Injective {
+				// partial index completion is undesirable
+				// TODO don't do this whe we have stats
+				selfJoinCard = math.Max(0, selfJoinCard+float64(indexCoverageAdjustment(n.Lookup)))
+			}
+
+			// read the whole left table and randIO into table equivalent to
+			// this join's output cardinality estimate
+			lCost := float64(lBest * seqIOCostFactor)
+			rCost := float64(1 + float64(math.Log(rBest)/indexLookupScalarFactor))
+			return float64(lCost*rCost) + float64(selfJoinCard*float64(randIOCostFactor+seqIOCostFactor)), nil
+		case *ConcatJoin:
+			return c.costConcatJoin(ctx, n, s)
+		}
+	case jp.Op.IsRange():
+		expectedNumberOfOverlappingJoins := rBest * perKeyCostReductionFactor
+		return lBest * expectedNumberOfOverlappingJoins * (seqIOCostFactor), nil
+	case jp.Op.IsPartial():
+		return lBest*seqIOCostFactor + lBest*(rBest/2.0)*(seqIOCostFactor+cpuCostFactor), nil
+	case jp.Op.IsFullOuter():
+		return ((lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor) * degeneratePenalty, nil
+	case jp.Op.IsLeftOuter():
+		return (lBest*rBest-1)*seqIOCostFactor + (lBest*rBest)*cpuCostFactor, nil
+	default:
+	}
+	return 0, fmt.Errorf("unhandled join type: %T (%s)", n, jp.Op)
+}
+
+// A filtered static index scan also fetches the candidates its residual filter
+// discards. Charge that work only on inputs the physical join actually scans.
+func residualScanCost(join JoinRel) float64 {
+	jp := join.JoinPrivate()
+	switch j := join.(type) {
+	case *MergeJoin:
+		// The merge uses its own pair of ordered scans.
+		return 0
+	case *LookupJoin, *ConcatJoin:
+		return discardedIndexRows(jp.Left) * seqIOCostFactor
+	case *RangeHeapJoin:
+		var rows float64
+		if j.RangeHeap.ValueIndex == nil {
+			rows += discardedIndexRows(jp.Left)
+		}
+		if j.RangeHeap.MinIndex == nil {
+			rows += discardedIndexRows(jp.Right)
+		}
+		return rows * seqIOCostFactor
+	default:
+		return (discardedIndexRows(jp.Left) + discardedIndexRows(jp.Right)) * seqIOCostFactor
+	}
+}
+
+func discardedIndexRows(group *ExprGroup) float64 {
+	filter, ok := group.Best.(*Filter)
+	if !ok {
+		return 0
+	}
+	scan, ok := filter.Child.Best.(*IndexScan)
+	if !ok || scan.Stats == nil {
+		return 0
+	}
+	return math.Max(0, float64(scan.Stats.RowCount())-float64(group.RelProps.GetStats().RowCount()))
+}
+
+// A merge may replace a selective child access with an unbounded scan of a different index.
+func mergeScanRows(ctx *sql.Context, provider sql.StatsProvider, child *ExprGroup, scan *IndexScan, filteredRows float64) float64 {
+	// Moving a filter above an index scan leaves its access path underneath.
+	// Charge the full scan when the merge discards that selective access.
+	if _, ok := child.Best.(*IndexScan); !ok && filteredIndexScan(child) == nil {
+		return filteredRows
+	}
+	ranges, ok := plan.GetIndexLookup(scan.Table).Ranges.(sql.MySQLRangeCollection)
+	if !ok || len(ranges) != 1 || len(ranges[0]) == 0 || ranges[0][0].Type() != sql.RangeType_All {
+		return filteredRows
+	}
+	if scan.Stats != nil && scan.Stats.RowCount() > 0 {
+		return float64(scan.Stats.RowCount())
+	}
+	return float64(baseTableRows(ctx, provider, scan.Table.Database().Name(), scan.Table.UnderlyingTable()))
+}
+
+func filteredIndexScan(group *ExprGroup) *IndexScan {
+	if f, ok := group.First.(*Filter); ok {
+		scan, _ := f.Child.First.(*IndexScan)
+		return scan
+	}
+	return nil
 }
 
 // isInjectiveMerge determines whether either of a merge join's child indexes returns only unique values for the merge

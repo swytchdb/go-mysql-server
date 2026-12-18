@@ -119,18 +119,26 @@ func (s *StatsProv) estimateStats(ctx *sql.Context, table sql.Table, keys map[st
 				keyVals[i] = append(keyVals[i], row[ord])
 			}
 		}
+		var compareErr error
 		sort.Slice(keyVals, func(i, j int) bool {
-			k := 0
-			for k < len(ordinals) && keyVals[i][k] == keyVals[j][k] {
-				k++
+			if compareErr != nil {
+				return false
 			}
-			if k == len(ordinals) {
-				return true
+			for k, ord := range ordinals {
+				cmp, err := sch[ord].Type.Compare(ctx, keyVals[i][k], keyVals[j][k])
+				if err != nil {
+					compareErr = err
+					return false
+				}
+				if cmp != 0 {
+					return cmp < 0
+				}
 			}
-			col := sch[ordinals[k]]
-			cmp, _ := col.Type.Compare(ctx, keyVals[i][k], keyVals[j][k])
-			return cmp <= 0
+			return false
 		})
+		if compareErr != nil {
+			return compareErr
+		}
 
 		// quick and dirty histogram buckets
 		bucketCnt := 20

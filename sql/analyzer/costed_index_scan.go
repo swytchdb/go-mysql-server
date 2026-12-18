@@ -463,6 +463,15 @@ func getCostedIndexScan(
 			return nil, nil, nil, err
 		}
 		bestStat = stats.UpdateCounts(bestStat)
+		// An equality prefix outside the sampled buckets can still match. Without
+		// a histogram use the same equality selectivity as an outer-scope lookup.
+		if len(c.bestHist) == 0 && c.bestPrefix > 0 && len(ranges) == 1 {
+			rows := uint64(1)
+			if len(c.bestStat.Histogram()) == 0 {
+				rows = max(1, uint64(float64(c.bestStat.RowCount())*indexEqualitySelectivity))
+			}
+			bestStat = bestStat.WithRowCount(rows).WithDistinctCount(min(rows, bestStat.DistinctCount()))
+		}
 	}
 
 	if bestStat.FuncDeps().HasMax1Row() && !qFlags.JoinIsSet() && !qFlags.SubqueryIsSet() && lookup.Ranges.Len() == 1 && !planReturnsRowIter() {
@@ -575,9 +584,8 @@ func addIndexScans(ctx *sql.Context, m *memo.Memo, catalog *Catalog) error {
 	})
 }
 
-// outerScopeLookupSelectivity is the fraction of a table that an index lookup on outer scope values is assumed to
-// return, when the lookup doesn't cover a unique index.
-const outerScopeLookupSelectivity = 0.1
+// indexEqualitySelectivity estimates the fraction matching an equality prefix without a histogram.
+const indexEqualitySelectivity = 0.1
 
 // addOuterScopeLookup memoizes an index lookup for a table in a subquery whose filter compares an index prefix with
 // values from an outer scope, as `fc.category_id = c.category_id` does in
@@ -665,7 +673,7 @@ func addOuterScopeLookup(ctx *sql.Context, m *memo.Memo, cat sql.Catalog, filter
 	if err != nil {
 		return err
 	}
-	estimate := uint64(math.Max(1, float64(rowCnt)*outerScopeLookupSelectivity))
+	estimate := uint64(math.Max(1, float64(rowCnt)*indexEqualitySelectivity))
 	if best.SqlIdx().IsUnique() && len(bestKeys) == len(best.Cols()) && !slices.Contains(bestNullmask, true) {
 		estimate = 1
 	}

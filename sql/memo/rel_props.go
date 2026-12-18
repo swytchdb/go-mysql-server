@@ -403,6 +403,16 @@ func (m *Memo) statsForRel(ctx *sql.Context, rel RelExpr) sql.Statistic {
 		// The actual row count may be smaller. This is handled in computing |smallestLeft|.
 		emptyStats := stats.Empty(mergeStats)
 		if emptyStats && injective {
+			// A unique probe bounds the number of matches. Other predicates
+			// on an inner join can reduce its cardinality further.
+			selective := left.RowCount() < smallestLeft.RowCount() && filteredIndexScan(jp.Left) != nil ||
+				right.RowCount() < smallestLeft.RowCount() && filteredIndexScan(jp.Right) != nil
+			if selective && !jp.Op.IsOuter() && !jp.Op.IsPartial() {
+				estimate := uint64(float64(left.RowCount()) * float64(right.RowCount()) * selectivity)
+				if estimate < smallestLeft.RowCount() {
+					return &stats.Statistic{RowCnt: estimate}
+				}
+			}
 			return smallestLeft
 		} else if !emptyStats && injective {
 			if smallestLeft.RowCount() <= mergeStats.RowCount() {
@@ -463,12 +473,7 @@ func (m *Memo) statsForRel(ctx *sql.Context, rel RelExpr) sql.Statistic {
 		default:
 			return &stats.Statistic{RowCnt: defaultTableSize}
 		}
-		if prov := rel.Group().m.StatsProvider(); prov != nil {
-			if card, err := prov.RowCount(ctx, sql.TableSchemaName(table), dbName, table); err == nil {
-				return &stats.Statistic{RowCnt: card}
-			}
-		}
-		return &stats.Statistic{RowCnt: defaultTableSize}
+		return &stats.Statistic{RowCnt: baseTableRows(ctx, rel.Group().m.StatsProvider(), dbName, table)}
 
 	case *Filter:
 		// TODO: should determine actual filter selectivity based on histograms...
@@ -489,6 +494,20 @@ func (m *Memo) statsForRel(ctx *sql.Context, rel RelExpr) sql.Statistic {
 		rel.Group().m.HandleErr(fmt.Errorf("unsupported relProps type: %T", rel))
 	}
 	return stat
+}
+
+func baseTableRows(ctx *sql.Context, provider sql.StatsProvider, dbName string, table sql.Table) uint64 {
+	if provider != nil {
+		if rows, err := provider.RowCount(ctx, sql.TableSchemaName(table), dbName, table); err == nil && rows > 0 {
+			return rows
+		}
+	}
+	if t, ok := table.(sql.StatisticsTable); ok {
+		if rows, _, err := t.RowCount(ctx); err == nil {
+			return rows
+		}
+	}
+	return defaultTableSize
 }
 
 // indexCoverageAdjustment returns an integer offset grading the favorability

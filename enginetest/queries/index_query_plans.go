@@ -16720,7 +16720,7 @@ var IndexPlanTests = []QueryPlanTest{
 			" ├─ tableId: 3\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [l.pk1 as left_pk, r.pk1 as right_pk]\n" +
-			"     └─ CrossJoin (estimated cost=5.040 rows=2)\n" +
+			"     └─ CrossJoin (estimated cost=2.010 rows=1)\n" +
 			"         ├─ TableAlias(r)\n" +
 			"         │   └─ IndexedTableAccess(three_pk)\n" +
 			"         │       ├─ index: [three_pk.pk1,three_pk.pk2,three_pk.pk3]\n" +
@@ -16741,7 +16741,7 @@ var IndexPlanTests = []QueryPlanTest{
 			" ├─ tableId: 3\n" +
 			" └─ Project\n" +
 			"     ├─ columns: [l.pk1 as left_pk, r.pk1 as right_pk]\n" +
-			"     └─ CrossJoin (estimated cost=5.040 rows=2) (actual rows=0 loops=1)\n" +
+			"     └─ CrossJoin (estimated cost=2.010 rows=1) (actual rows=0 loops=1)\n" +
 			"         ├─ TableAlias(r)\n" +
 			"         │   └─ IndexedTableAccess(three_pk)\n" +
 			"         │       ├─ index: [three_pk.pk1,three_pk.pk2,three_pk.pk3]\n" +

@@ -1109,75 +1109,86 @@ WHERE
 			" └─ GroupBy\n" +
 			"     ├─ select: COUNT(DISTINCT stock1.s_i_id)\n" +
 			"     ├─ group: \n" +
-			"     └─ HashJoin\n" +
+			"     └─ LookupJoin\n" +
 			"         ├─ Eq\n" +
-			"         │   ├─ stock1.s_i_id:4!null\n" +
-			"         │   └─ order_line1.ol_i_id:3\n" +
-			"         ├─ IndexedTableAccess(order_line1)\n" +
-			"         │   ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
-			"         │   ├─ static: [{[5, 5], [2, 2], [2981, 3001), [NULL, ∞)}]\n" +
-			"         │   ├─ colSet: (1-3,5)\n" +
-			"         │   ├─ tableId: 1\n" +
-			"         │   └─ Table\n" +
-			"         │       ├─ name: order_line1\n" +
-			"         │       └─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
-			"         └─ HashLookup\n" +
-			"             ├─ left-key: TUPLE(order_line1.ol_i_id:3)\n" +
-			"             ├─ right-key: TUPLE(stock1.s_i_id:0!null)\n" +
-			"             └─ Filter\n" +
-			"                 ├─ LessThan\n" +
-			"                 │   ├─ stock1.s_quantity:2\n" +
-			"                 │   └─ 15 (smallint)\n" +
-			"                 └─ IndexedTableAccess(stock1)\n" +
-			"                     ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
-			"                     ├─ static: [{[5, 5], [NULL, ∞)}]\n" +
-			"                     ├─ colSet: (11-13)\n" +
-			"                     ├─ tableId: 2\n" +
-			"                     └─ Table\n" +
-			"                         ├─ name: stock1\n" +
-			"                         └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         │   ├─ stock1.s_i_id:0!null\n" +
+			"         │   └─ order_line1.ol_i_id:6\n" +
+			"         ├─ Filter\n" +
+			"         │   ├─ LessThan\n" +
+			"         │   │   ├─ stock1.s_quantity:2\n" +
+			"         │   │   └─ 15 (smallint)\n" +
+			"         │   └─ IndexedTableAccess(stock1)\n" +
+			"         │       ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
+			"         │       ├─ static: [{[5, 5], [NULL, ∞)}]\n" +
+			"         │       ├─ colSet: (11-13)\n" +
+			"         │       ├─ tableId: 2\n" +
+			"         │       └─ Table\n" +
+			"         │           ├─ name: stock1\n" +
+			"         │           └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         └─ Filter\n" +
+			"             ├─ AND\n" +
+			"             │   ├─ AND\n" +
+			"             │   │   ├─ AND\n" +
+			"             │   │   │   ├─ Eq\n" +
+			"             │   │   │   │   ├─ order_line1.ol_w_id:2!null\n" +
+			"             │   │   │   │   └─ 5 (smallint)\n" +
+			"             │   │   │   └─ Eq\n" +
+			"             │   │   │       ├─ order_line1.ol_d_id:1!null\n" +
+			"             │   │   │       └─ 2 (tinyint)\n" +
+			"             │   │   └─ LessThan\n" +
+			"             │   │       ├─ order_line1.ol_o_id:0!null\n" +
+			"             │   │       └─ 3001 (int)\n" +
+			"             │   └─ GreaterThanOrEqual\n" +
+			"             │       ├─ order_line1.ol_o_id:0!null\n" +
+			"             │       └─ 2981 (int)\n" +
+			"             └─ IndexedTableAccess(order_line1)\n" +
+			"                 ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
+			"                 ├─ keys: [5 (smallint) 2 (tinyint)]\n" +
+			"                 ├─ colSet: (1-3,5)\n" +
+			"                 ├─ tableId: 1\n" +
+			"                 └─ Table\n" +
+			"                     ├─ name: order_line1\n" +
+			"                     └─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
 			"",
 		ExpectedEstimates: "Project\n" +
 			" ├─ columns: [count(distinct stock1.s_i_id) as `COUNT(DISTINCT (s_i_id))`]\n" +
 			" └─ GroupBy\n" +
 			"     ├─ select: COUNT(DISTINCT stock1.s_i_id)\n" +
 			"     ├─ group: \n" +
-			"     └─ HashJoin (estimated cost=2808089.580 rows=1503029)\n" +
+			"     └─ LookupJoin (estimated cost=200299.185 rows=42500)\n" +
 			"         ├─ (stock1.s_i_id = order_line1.ol_i_id)\n" +
-			"         ├─ IndexedTableAccess(order_line1)\n" +
-			"         │   ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
-			"         │   ├─ filters: [{[5, 5], [2, 2], [2981, 3001), [NULL, ∞)}]\n" +
-			"         │   └─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
-			"         └─ HashLookup\n" +
-			"             ├─ left-key: (order_line1.ol_i_id)\n" +
-			"             ├─ right-key: (stock1.s_i_id)\n" +
-			"             └─ Filter\n" +
-			"                 ├─ (stock1.s_quantity < 15)\n" +
-			"                 └─ IndexedTableAccess(stock1)\n" +
-			"                     ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
-			"                     ├─ filters: [{[5, 5], [NULL, ∞)}]\n" +
-			"                     └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         ├─ Filter\n" +
+			"         │   ├─ (stock1.s_quantity < 15)\n" +
+			"         │   └─ IndexedTableAccess(stock1)\n" +
+			"         │       ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
+			"         │       ├─ filters: [{[5, 5], [NULL, ∞)}]\n" +
+			"         │       └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         └─ Filter\n" +
+			"             ├─ ((((order_line1.ol_w_id = 5) AND (order_line1.ol_d_id = 2)) AND (order_line1.ol_o_id < 3001)) AND (order_line1.ol_o_id >= 2981))\n" +
+			"             └─ IndexedTableAccess(order_line1)\n" +
+			"                 ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
+			"                 ├─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
+			"                 └─ keys: 5, 2\n" +
 			"",
 		ExpectedAnalysis: "Project\n" +
 			" ├─ columns: [count(distinct stock1.s_i_id) as `COUNT(DISTINCT (s_i_id))`]\n" +
 			" └─ GroupBy\n" +
 			"     ├─ select: COUNT(DISTINCT stock1.s_i_id)\n" +
 			"     ├─ group: \n" +
-			"     └─ HashJoin (estimated cost=2808089.580 rows=1503029) (actual rows=0 loops=1)\n" +
+			"     └─ LookupJoin (estimated cost=200299.185 rows=42500) (actual rows=0 loops=1)\n" +
 			"         ├─ (stock1.s_i_id = order_line1.ol_i_id)\n" +
-			"         ├─ IndexedTableAccess(order_line1)\n" +
-			"         │   ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
-			"         │   ├─ filters: [{[5, 5], [2, 2], [2981, 3001), [NULL, ∞)}]\n" +
-			"         │   └─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
-			"         └─ HashLookup\n" +
-			"             ├─ left-key: (order_line1.ol_i_id)\n" +
-			"             ├─ right-key: (stock1.s_i_id)\n" +
-			"             └─ Filter\n" +
-			"                 ├─ (stock1.s_quantity < 15)\n" +
-			"                 └─ IndexedTableAccess(stock1)\n" +
-			"                     ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
-			"                     ├─ filters: [{[5, 5], [NULL, ∞)}]\n" +
-			"                     └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         ├─ Filter\n" +
+			"         │   ├─ (stock1.s_quantity < 15)\n" +
+			"         │   └─ IndexedTableAccess(stock1)\n" +
+			"         │       ├─ index: [stock1.s_w_id,stock1.s_i_id]\n" +
+			"         │       ├─ filters: [{[5, 5], [NULL, ∞)}]\n" +
+			"         │       └─ columns: [s_i_id s_w_id s_quantity]\n" +
+			"         └─ Filter\n" +
+			"             ├─ ((((order_line1.ol_w_id = 5) AND (order_line1.ol_d_id = 2)) AND (order_line1.ol_o_id < 3001)) AND (order_line1.ol_o_id >= 2981))\n" +
+			"             └─ IndexedTableAccess(order_line1)\n" +
+			"                 ├─ index: [order_line1.ol_w_id,order_line1.ol_d_id,order_line1.ol_o_id,order_line1.ol_number]\n" +
+			"                 ├─ columns: [ol_o_id ol_d_id ol_w_id ol_i_id]\n" +
+			"                 └─ keys: 5, 2\n" +
 			"",
 	},
 	{
@@ -1376,8 +1387,8 @@ where
 			"",
 		ExpectedEstimates: "Project\n" +
 			" ├─ columns: [style.assetId]\n" +
-			" └─ LookupJoin (estimated cost=19.854 rows=6)\n" +
-			"     ├─ LookupJoin (estimated cost=19.854 rows=6)\n" +
+			" └─ LookupJoin (estimated cost=3.300 rows=1)\n" +
+			"     ├─ LookupJoin (estimated cost=3.300 rows=1)\n" +
 			"     │   ├─ TableAlias(style)\n" +
 			"     │   │   └─ IndexedTableAccess(asset)\n" +
 			"     │   │       ├─ index: [asset.orgId,asset.name,asset.val]\n" +
@@ -1400,8 +1411,8 @@ where
 			"",
 		ExpectedAnalysis: "Project\n" +
 			" ├─ columns: [style.assetId]\n" +
-			" └─ LookupJoin (estimated cost=19.854 rows=6) (actual rows=1 loops=1)\n" +
-			"     ├─ LookupJoin (estimated cost=19.854 rows=6) (actual rows=1 loops=1)\n" +
+			" └─ LookupJoin (estimated cost=3.300 rows=1) (actual rows=1 loops=1)\n" +
+			"     ├─ LookupJoin (estimated cost=3.300 rows=1) (actual rows=1 loops=1)\n" +
 			"     │   ├─ TableAlias(style)\n" +
 			"     │   │   └─ IndexedTableAccess(asset)\n" +
 			"     │   │       ├─ index: [asset.orgId,asset.name,asset.val]\n" +

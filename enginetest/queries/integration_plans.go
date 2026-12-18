@@ -5584,8 +5584,11 @@ WHERE
 			" │               │   │   │   │   ├─ colSet: (124-129)\n" +
 			" │               │   │   │   │   ├─ tableId: 11\n" +
 			" │               │   │   │   │   └─ Project\n" +
-			" │               │   │   │   │       ├─ columns: [khjjo.BDNYB:1!null->BDNYB:0, ci.FTQLQ:10!null->TOFPN:0, ct.M22QN:5!null->M22QN:0, cec.ADURZ:13!null->ADURZ:0, cec.NO52D:12!null->NO52D:0, ct.S3Q3Y:7!null->IDPK7:0]\n" +
-			" │               │   │   │   │       └─ LookupJoin\n" +
+			" │               │   │   │   │       ├─ columns: [khjjo.BDNYB:1!null->BDNYB:0, ci.FTQLQ:13!null->TOFPN:0, ct.M22QN:5!null->M22QN:0, cec.ADURZ:11!null->ADURZ:0, cec.NO52D:10!null->NO52D:0, ct.S3Q3Y:7!null->IDPK7:0]\n" +
+			" │               │   │   │   │       └─ HashJoin\n" +
+			" │               │   │   │   │           ├─ Eq\n" +
+			" │               │   │   │   │           │   ├─ ci.id:12!null\n" +
+			" │               │   │   │   │           │   └─ ct.FZ2R5:3!null\n" +
 			" │               │   │   │   │           ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   │   ├─ Eq\n" +
@@ -5630,28 +5633,27 @@ WHERE
 			" │               │   │   │   │           │   │               └─ Table\n" +
 			" │               │   │   │   │           │   │                   ├─ name: FLQLP\n" +
 			" │               │   │   │   │           │   │                   └─ columns: [fz2r5 luevy m22qn ove3e s3q3y zrv3b]\n" +
-			" │               │   │   │   │           │   └─ Filter\n" +
-			" │               │   │   │   │           │       ├─ HashIn\n" +
-			" │               │   │   │   │           │       │   ├─ ci.FTQLQ:1!null\n" +
-			" │               │   │   │   │           │       │   └─ TUPLE(SQ1 (longtext))\n" +
-			" │               │   │   │   │           │       └─ TableAlias(ci)\n" +
-			" │               │   │   │   │           │           └─ IndexedTableAccess(JDLNA)\n" +
-			" │               │   │   │   │           │               ├─ index: [JDLNA.id]\n" +
-			" │               │   │   │   │           │               ├─ keys: [ct.FZ2R5:3!null]\n" +
-			" │               │   │   │   │           │               ├─ colSet: (107,108)\n" +
-			" │               │   │   │   │           │               ├─ tableId: 9\n" +
-			" │               │   │   │   │           │               └─ Table\n" +
-			" │               │   │   │   │           │                   ├─ name: JDLNA\n" +
-			" │               │   │   │   │           │                   └─ columns: [id ftqlq]\n" +
-			" │               │   │   │   │           └─ TableAlias(cec)\n" +
-			" │               │   │   │   │               └─ IndexedTableAccess(SFEGG)\n" +
-			" │               │   │   │   │                   ├─ index: [SFEGG.id]\n" +
-			" │               │   │   │   │                   ├─ keys: [ct.OVE3E:6!null]\n" +
-			" │               │   │   │   │                   ├─ colSet: (112,113,116)\n" +
-			" │               │   │   │   │                   ├─ tableId: 10\n" +
-			" │               │   │   │   │                   └─ Table\n" +
-			" │               │   │   │   │                       ├─ name: SFEGG\n" +
-			" │               │   │   │   │                       └─ columns: [id no52d adurz]\n" +
+			" │               │   │   │   │           │   └─ TableAlias(cec)\n" +
+			" │               │   │   │   │           │       └─ IndexedTableAccess(SFEGG)\n" +
+			" │               │   │   │   │           │           ├─ index: [SFEGG.id]\n" +
+			" │               │   │   │   │           │           ├─ keys: [ct.OVE3E:6!null]\n" +
+			" │               │   │   │   │           │           ├─ colSet: (112,113,116)\n" +
+			" │               │   │   │   │           │           ├─ tableId: 10\n" +
+			" │               │   │   │   │           │           └─ Table\n" +
+			" │               │   │   │   │           │               ├─ name: SFEGG\n" +
+			" │               │   │   │   │           │               └─ columns: [id no52d adurz]\n" +
+			" │               │   │   │   │           └─ HashLookup\n" +
+			" │               │   │   │   │               ├─ left-key: TUPLE(ct.FZ2R5:3!null)\n" +
+			" │               │   │   │   │               ├─ right-key: TUPLE(ci.id:0!null)\n" +
+			" │               │   │   │   │               └─ TableAlias(ci)\n" +
+			" │               │   │   │   │                   └─ IndexedTableAccess(JDLNA)\n" +
+			" │               │   │   │   │                       ├─ index: [JDLNA.FTQLQ]\n" +
+			" │               │   │   │   │                       ├─ static: [{[SQ1, SQ1]}]\n" +
+			" │               │   │   │   │                       ├─ colSet: (107,108)\n" +
+			" │               │   │   │   │                       ├─ tableId: 9\n" +
+			" │               │   │   │   │                       └─ Table\n" +
+			" │               │   │   │   │                           ├─ name: JDLNA\n" +
+			" │               │   │   │   │                           └─ columns: [id ftqlq]\n" +
 			" │               │   │   │   └─ TableAlias(sn)\n" +
 			" │               │   │   │       └─ IndexedTableAccess(NOXN3)\n" +
 			" │               │   │   │           ├─ index: [NOXN3.id]\n" +
@@ -5902,7 +5904,8 @@ WHERE
 			" │               │   │   │   │   ├─ tableId: 11\n" +
 			" │               │   │   │   │   └─ Project\n" +
 			" │               │   │   │   │       ├─ columns: [khjjo.BDNYB as BDNYB, ci.FTQLQ as TOFPN, ct.M22QN as M22QN, cec.ADURZ as ADURZ, cec.NO52D as NO52D, ct.S3Q3Y as IDPK7]\n" +
-			" │               │   │   │   │       └─ LookupJoin\n" +
+			" │               │   │   │   │       └─ HashJoin\n" +
+			" │               │   │   │   │           ├─ (ci.id = ct.FZ2R5)\n" +
 			" │               │   │   │   │           ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   │   ├─ (ct.LUEVY = khjjo.LUEVY)\n" +
@@ -5933,18 +5936,19 @@ WHERE
 			" │               │   │   │   │           │   │               ├─ index: [FLQLP.M22QN]\n" +
 			" │               │   │   │   │           │   │               ├─ columns: [fz2r5 luevy m22qn ove3e s3q3y zrv3b]\n" +
 			" │               │   │   │   │           │   │               └─ keys: khjjo.M22QN\n" +
-			" │               │   │   │   │           │   └─ Filter\n" +
-			" │               │   │   │   │           │       ├─ (ci.FTQLQ HASH IN ('SQ1'))\n" +
-			" │               │   │   │   │           │       └─ TableAlias(ci)\n" +
-			" │               │   │   │   │           │           └─ IndexedTableAccess(JDLNA)\n" +
-			" │               │   │   │   │           │               ├─ index: [JDLNA.id]\n" +
-			" │               │   │   │   │           │               ├─ columns: [id ftqlq]\n" +
-			" │               │   │   │   │           │               └─ keys: ct.FZ2R5\n" +
-			" │               │   │   │   │           └─ TableAlias(cec)\n" +
-			" │               │   │   │   │               └─ IndexedTableAccess(SFEGG)\n" +
-			" │               │   │   │   │                   ├─ index: [SFEGG.id]\n" +
-			" │               │   │   │   │                   ├─ columns: [id no52d adurz]\n" +
-			" │               │   │   │   │                   └─ keys: ct.OVE3E\n" +
+			" │               │   │   │   │           │   └─ TableAlias(cec)\n" +
+			" │               │   │   │   │           │       └─ IndexedTableAccess(SFEGG)\n" +
+			" │               │   │   │   │           │           ├─ index: [SFEGG.id]\n" +
+			" │               │   │   │   │           │           ├─ columns: [id no52d adurz]\n" +
+			" │               │   │   │   │           │           └─ keys: ct.OVE3E\n" +
+			" │               │   │   │   │           └─ HashLookup\n" +
+			" │               │   │   │   │               ├─ left-key: (ct.FZ2R5)\n" +
+			" │               │   │   │   │               ├─ right-key: (ci.id)\n" +
+			" │               │   │   │   │               └─ TableAlias(ci)\n" +
+			" │               │   │   │   │                   └─ IndexedTableAccess(JDLNA)\n" +
+			" │               │   │   │   │                       ├─ index: [JDLNA.FTQLQ]\n" +
+			" │               │   │   │   │                       ├─ filters: [{[SQ1, SQ1]}]\n" +
+			" │               │   │   │   │                       └─ columns: [id ftqlq]\n" +
 			" │               │   │   │   └─ TableAlias(sn)\n" +
 			" │               │   │   │       └─ IndexedTableAccess(NOXN3)\n" +
 			" │               │   │   │           ├─ index: [NOXN3.id]\n" +
@@ -6122,7 +6126,8 @@ WHERE
 			" │               │   │   │   │   ├─ tableId: 11\n" +
 			" │               │   │   │   │   └─ Project\n" +
 			" │               │   │   │   │       ├─ columns: [khjjo.BDNYB as BDNYB, ci.FTQLQ as TOFPN, ct.M22QN as M22QN, cec.ADURZ as ADURZ, cec.NO52D as NO52D, ct.S3Q3Y as IDPK7]\n" +
-			" │               │   │   │   │       └─ LookupJoin\n" +
+			" │               │   │   │   │       └─ HashJoin\n" +
+			" │               │   │   │   │           ├─ (ci.id = ct.FZ2R5)\n" +
 			" │               │   │   │   │           ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   ├─ LookupJoin\n" +
 			" │               │   │   │   │           │   │   ├─ (ct.LUEVY = khjjo.LUEVY)\n" +
@@ -6153,18 +6158,19 @@ WHERE
 			" │               │   │   │   │           │   │               ├─ index: [FLQLP.M22QN]\n" +
 			" │               │   │   │   │           │   │               ├─ columns: [fz2r5 luevy m22qn ove3e s3q3y zrv3b]\n" +
 			" │               │   │   │   │           │   │               └─ keys: khjjo.M22QN\n" +
-			" │               │   │   │   │           │   └─ Filter\n" +
-			" │               │   │   │   │           │       ├─ (ci.FTQLQ HASH IN ('SQ1'))\n" +
-			" │               │   │   │   │           │       └─ TableAlias(ci)\n" +
-			" │               │   │   │   │           │           └─ IndexedTableAccess(JDLNA)\n" +
-			" │               │   │   │   │           │               ├─ index: [JDLNA.id]\n" +
-			" │               │   │   │   │           │               ├─ columns: [id ftqlq]\n" +
-			" │               │   │   │   │           │               └─ keys: ct.FZ2R5\n" +
-			" │               │   │   │   │           └─ TableAlias(cec)\n" +
-			" │               │   │   │   │               └─ IndexedTableAccess(SFEGG)\n" +
-			" │               │   │   │   │                   ├─ index: [SFEGG.id]\n" +
-			" │               │   │   │   │                   ├─ columns: [id no52d adurz]\n" +
-			" │               │   │   │   │                   └─ keys: ct.OVE3E\n" +
+			" │               │   │   │   │           │   └─ TableAlias(cec)\n" +
+			" │               │   │   │   │           │       └─ IndexedTableAccess(SFEGG)\n" +
+			" │               │   │   │   │           │           ├─ index: [SFEGG.id]\n" +
+			" │               │   │   │   │           │           ├─ columns: [id no52d adurz]\n" +
+			" │               │   │   │   │           │           └─ keys: ct.OVE3E\n" +
+			" │               │   │   │   │           └─ HashLookup\n" +
+			" │               │   │   │   │               ├─ left-key: (ct.FZ2R5)\n" +
+			" │               │   │   │   │               ├─ right-key: (ci.id)\n" +
+			" │               │   │   │   │               └─ TableAlias(ci)\n" +
+			" │               │   │   │   │                   └─ IndexedTableAccess(JDLNA)\n" +
+			" │               │   │   │   │                       ├─ index: [JDLNA.FTQLQ]\n" +
+			" │               │   │   │   │                       ├─ filters: [{[SQ1, SQ1]}]\n" +
+			" │               │   │   │   │                       └─ columns: [id ftqlq]\n" +
 			" │               │   │   │   └─ TableAlias(sn)\n" +
 			" │               │   │   │       └─ IndexedTableAccess(NOXN3)\n" +
 			" │               │   │   │           ├─ index: [NOXN3.id]\n" +
@@ -6981,33 +6987,29 @@ WHERE
 			"         │                           ├─ colSet: (37,38)\n" +
 			"         │                           ├─ tableId: 3\n" +
 			"         │                           └─ Project\n" +
-			"         │                               ├─ columns: [bs.id:2!null->B2TX3:0, cla.FTQLQ:1!null->T4IBQ:0]\n" +
-			"         │                               └─ MergeJoin\n" +
-			"         │                                   ├─ cmp: Eq\n" +
-			"         │                                   │   ├─ cla.id:0!null\n" +
-			"         │                                   │   └─ bs.IXUXU:3\n" +
-			"         │                                   ├─ Filter\n" +
-			"         │                                   │   ├─ HashIn\n" +
-			"         │                                   │   │   ├─ cla.FTQLQ:1!null\n" +
-			"         │                                   │   │   └─ TUPLE(SQ1 (longtext))\n" +
-			"         │                                   │   └─ TableAlias(cla)\n" +
-			"         │                                   │       └─ IndexedTableAccess(YK2GW)\n" +
-			"         │                                   │           ├─ index: [YK2GW.id]\n" +
-			"         │                                   │           ├─ static: [{[NULL, ∞)}]\n" +
-			"         │                                   │           ├─ colSet: (1,2)\n" +
-			"         │                                   │           ├─ tableId: 1\n" +
-			"         │                                   │           └─ Table\n" +
-			"         │                                   │               ├─ name: YK2GW\n" +
-			"         │                                   │               └─ columns: [id ftqlq]\n" +
-			"         │                                   └─ TableAlias(bs)\n" +
-			"         │                                       └─ IndexedTableAccess(THNTS)\n" +
-			"         │                                           ├─ index: [THNTS.IXUXU]\n" +
-			"         │                                           ├─ static: [{[NULL, ∞)}]\n" +
-			"         │                                           ├─ colSet: (31,33)\n" +
-			"         │                                           ├─ tableId: 2\n" +
-			"         │                                           └─ Table\n" +
-			"         │                                               ├─ name: THNTS\n" +
-			"         │                                               └─ columns: [id ixuxu]\n" +
+			"         │                               ├─ columns: [bs.id:0!null->B2TX3:0, cla.FTQLQ:3!null->T4IBQ:0]\n" +
+			"         │                               └─ HashJoin\n" +
+			"         │                                   ├─ Eq\n" +
+			"         │                                   │   ├─ bs.IXUXU:1\n" +
+			"         │                                   │   └─ cla.id:2!null\n" +
+			"         │                                   ├─ TableAlias(bs)\n" +
+			"         │                                   │   └─ Table\n" +
+			"         │                                   │       ├─ name: THNTS\n" +
+			"         │                                   │       ├─ columns: [id ixuxu]\n" +
+			"         │                                   │       ├─ colSet: (31,33)\n" +
+			"         │                                   │       └─ tableId: 2\n" +
+			"         │                                   └─ HashLookup\n" +
+			"         │                                       ├─ left-key: TUPLE(bs.IXUXU:1)\n" +
+			"         │                                       ├─ right-key: TUPLE(cla.id:0!null)\n" +
+			"         │                                       └─ TableAlias(cla)\n" +
+			"         │                                           └─ IndexedTableAccess(YK2GW)\n" +
+			"         │                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"         │                                               ├─ static: [{[SQ1, SQ1]}]\n" +
+			"         │                                               ├─ colSet: (1,2)\n" +
+			"         │                                               ├─ tableId: 1\n" +
+			"         │                                               └─ Table\n" +
+			"         │                                                   ├─ name: YK2GW\n" +
+			"         │                                                   └─ columns: [id ftqlq]\n" +
 			"         └─ TableAlias(fc)\n" +
 			"             └─ IndexedTableAccess(AMYXQ)\n" +
 			"                 ├─ index: [AMYXQ.GXLUB,AMYXQ.LUEVY]\n" +
@@ -7070,20 +7072,20 @@ WHERE
 			"         │                           ├─ cacheable: true\n" +
 			"         │                           └─ Project\n" +
 			"         │                               ├─ columns: [bs.id as B2TX3, cla.FTQLQ as T4IBQ]\n" +
-			"         │                               └─ MergeJoin\n" +
-			"         │                                   ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"         │                                   ├─ Filter\n" +
-			"         │                                   │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"         │                                   │   └─ TableAlias(cla)\n" +
-			"         │                                   │       └─ IndexedTableAccess(YK2GW)\n" +
-			"         │                                   │           ├─ index: [YK2GW.id]\n" +
-			"         │                                   │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"         │                                   │           └─ columns: [id ftqlq]\n" +
-			"         │                                   └─ TableAlias(bs)\n" +
-			"         │                                       └─ IndexedTableAccess(THNTS)\n" +
-			"         │                                           ├─ index: [THNTS.IXUXU]\n" +
-			"         │                                           ├─ filters: [{[NULL, ∞)}]\n" +
-			"         │                                           └─ columns: [id ixuxu]\n" +
+			"         │                               └─ HashJoin\n" +
+			"         │                                   ├─ (bs.IXUXU = cla.id)\n" +
+			"         │                                   ├─ TableAlias(bs)\n" +
+			"         │                                   │   └─ Table\n" +
+			"         │                                   │       ├─ name: THNTS\n" +
+			"         │                                   │       └─ columns: [id ixuxu]\n" +
+			"         │                                   └─ HashLookup\n" +
+			"         │                                       ├─ left-key: (bs.IXUXU)\n" +
+			"         │                                       ├─ right-key: (cla.id)\n" +
+			"         │                                       └─ TableAlias(cla)\n" +
+			"         │                                           └─ IndexedTableAccess(YK2GW)\n" +
+			"         │                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"         │                                               ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"         │                                               └─ columns: [id ftqlq]\n" +
 			"         └─ TableAlias(fc)\n" +
 			"             └─ IndexedTableAccess(AMYXQ)\n" +
 			"                 ├─ index: [AMYXQ.GXLUB,AMYXQ.LUEVY]\n" +
@@ -7142,20 +7144,20 @@ WHERE
 			"         │                           ├─ cacheable: true\n" +
 			"         │                           └─ Project\n" +
 			"         │                               ├─ columns: [bs.id as B2TX3, cla.FTQLQ as T4IBQ]\n" +
-			"         │                               └─ MergeJoin\n" +
-			"         │                                   ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"         │                                   ├─ Filter\n" +
-			"         │                                   │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"         │                                   │   └─ TableAlias(cla)\n" +
-			"         │                                   │       └─ IndexedTableAccess(YK2GW)\n" +
-			"         │                                   │           ├─ index: [YK2GW.id]\n" +
-			"         │                                   │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"         │                                   │           └─ columns: [id ftqlq]\n" +
-			"         │                                   └─ TableAlias(bs)\n" +
-			"         │                                       └─ IndexedTableAccess(THNTS)\n" +
-			"         │                                           ├─ index: [THNTS.IXUXU]\n" +
-			"         │                                           ├─ filters: [{[NULL, ∞)}]\n" +
-			"         │                                           └─ columns: [id ixuxu]\n" +
+			"         │                               └─ HashJoin\n" +
+			"         │                                   ├─ (bs.IXUXU = cla.id)\n" +
+			"         │                                   ├─ TableAlias(bs)\n" +
+			"         │                                   │   └─ Table\n" +
+			"         │                                   │       ├─ name: THNTS\n" +
+			"         │                                   │       └─ columns: [id ixuxu]\n" +
+			"         │                                   └─ HashLookup\n" +
+			"         │                                       ├─ left-key: (bs.IXUXU)\n" +
+			"         │                                       ├─ right-key: (cla.id)\n" +
+			"         │                                       └─ TableAlias(cla)\n" +
+			"         │                                           └─ IndexedTableAccess(YK2GW)\n" +
+			"         │                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"         │                                               ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"         │                                               └─ columns: [id ftqlq]\n" +
 			"         └─ TableAlias(fc)\n" +
 			"             └─ IndexedTableAccess(AMYXQ)\n" +
 			"                 ├─ index: [AMYXQ.GXLUB,AMYXQ.LUEVY]\n" +
@@ -7349,25 +7351,21 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id:0!null, yk2gw.FTQLQ:3!null->T4IBQ:0]\n" +
-			"                                             │   │   │   │       └─ MergeJoin\n" +
-			"                                             │   │   │   │           ├─ cmp: Eq\n" +
+			"                                             │   │   │   │       └─ HashJoin\n" +
+			"                                             │   │   │   │           ├─ Eq\n" +
 			"                                             │   │   │   │           │   ├─ thnts.IXUXU:1\n" +
 			"                                             │   │   │   │           │   └─ yk2gw.id:2!null\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
+			"                                             │   │   │   │           │   ├─ columns: [id ixuxu]\n" +
 			"                                             │   │   │   │           │   ├─ colSet: (39,41)\n" +
-			"                                             │   │   │   │           │   ├─ tableId: 7\n" +
-			"                                             │   │   │   │           │   └─ Table\n" +
-			"                                             │   │   │   │           │       ├─ name: THNTS\n" +
-			"                                             │   │   │   │           │       └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ HashIn\n" +
-			"                                             │   │   │   │               │   ├─ yk2gw.FTQLQ:1!null\n" +
-			"                                             │   │   │   │               │   └─ TUPLE(SQ1 (longtext))\n" +
+			"                                             │   │   │   │           │   └─ tableId: 7\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: TUPLE(thnts.IXUXU:1)\n" +
+			"                                             │   │   │   │               ├─ right-key: TUPLE(yk2gw.id:0!null)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ static: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   ├─ colSet: (43,44)\n" +
 			"                                             │   │   │   │                   ├─ tableId: 8\n" +
 			"                                             │   │   │   │                   └─ Table\n" +
@@ -7722,17 +7720,17 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id, yk2gw.FTQLQ as T4IBQ]\n" +
-			"                                             │   │   │   │       └─ MergeJoin (estimated cost=5070.940 rows=2498)\n" +
-			"                                             │   │   │   │           ├─ cmp: (thnts.IXUXU = yk2gw.id)\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │       └─ HashJoin (estimated cost=2919.960 rows=2498)\n" +
+			"                                             │   │   │   │           ├─ (thnts.IXUXU = yk2gw.id)\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
 			"                                             │   │   │   │           │   └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ (yk2gw.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: (thnts.IXUXU)\n" +
+			"                                             │   │   │   │               ├─ right-key: (yk2gw.id)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   └─ columns: [id ftqlq]\n" +
 			"                                             │   │   │   └─ HashLookup\n" +
 			"                                             │   │   │       ├─ left-key: (bs.id)\n" +
@@ -7932,17 +7930,17 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id, yk2gw.FTQLQ as T4IBQ]\n" +
-			"                                             │   │   │   │       └─ MergeJoin (estimated cost=5070.940 rows=2498) (actual rows=0 loops=1)\n" +
-			"                                             │   │   │   │           ├─ cmp: (thnts.IXUXU = yk2gw.id)\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │       └─ HashJoin (estimated cost=2919.960 rows=2498) (actual rows=0 loops=1)\n" +
+			"                                             │   │   │   │           ├─ (thnts.IXUXU = yk2gw.id)\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
 			"                                             │   │   │   │           │   └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ (yk2gw.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: (thnts.IXUXU)\n" +
+			"                                             │   │   │   │               ├─ right-key: (yk2gw.id)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   └─ columns: [id ftqlq]\n" +
 			"                                             │   │   │   └─ HashLookup\n" +
 			"                                             │   │   │       ├─ left-key: (bs.id)\n" +
@@ -8275,25 +8273,21 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id:0!null, yk2gw.FTQLQ:3!null->T4IBQ:0]\n" +
-			"                                             │   │   │   │       └─ MergeJoin\n" +
-			"                                             │   │   │   │           ├─ cmp: Eq\n" +
+			"                                             │   │   │   │       └─ HashJoin\n" +
+			"                                             │   │   │   │           ├─ Eq\n" +
 			"                                             │   │   │   │           │   ├─ thnts.IXUXU:1\n" +
 			"                                             │   │   │   │           │   └─ yk2gw.id:2!null\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
+			"                                             │   │   │   │           │   ├─ columns: [id ixuxu]\n" +
 			"                                             │   │   │   │           │   ├─ colSet: (39,41)\n" +
-			"                                             │   │   │   │           │   ├─ tableId: 7\n" +
-			"                                             │   │   │   │           │   └─ Table\n" +
-			"                                             │   │   │   │           │       ├─ name: THNTS\n" +
-			"                                             │   │   │   │           │       └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ HashIn\n" +
-			"                                             │   │   │   │               │   ├─ yk2gw.FTQLQ:1!null\n" +
-			"                                             │   │   │   │               │   └─ TUPLE(SQ1 (longtext))\n" +
+			"                                             │   │   │   │           │   └─ tableId: 7\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: TUPLE(thnts.IXUXU:1)\n" +
+			"                                             │   │   │   │               ├─ right-key: TUPLE(yk2gw.id:0!null)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ static: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   ├─ colSet: (43,44)\n" +
 			"                                             │   │   │   │                   ├─ tableId: 8\n" +
 			"                                             │   │   │   │                   └─ Table\n" +
@@ -8539,27 +8533,23 @@ WHERE
 			"                                             │                       │   │           └─ HashLookup\n" +
 			"                                             │                       │   │               ├─ left-key: TUPLE(mf.GXLUB:6!null)\n" +
 			"                                             │                       │   │               ├─ right-key: TUPLE(bs.id:0!null)\n" +
-			"                                             │                       │   │               └─ MergeJoin\n" +
-			"                                             │                       │   │                   ├─ cmp: Eq\n" +
+			"                                             │                       │   │               └─ HashJoin\n" +
+			"                                             │                       │   │                   ├─ Eq\n" +
 			"                                             │                       │   │                   │   ├─ bs.IXUXU:10\n" +
 			"                                             │                       │   │                   │   └─ cla.id:11!null\n" +
 			"                                             │                       │   │                   ├─ TableAlias(bs)\n" +
-			"                                             │                       │   │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                             │                       │   │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │                       │   │                   │       ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                   │   └─ Table\n" +
+			"                                             │                       │   │                   │       ├─ name: THNTS\n" +
+			"                                             │                       │   │                   │       ├─ columns: [id ixuxu]\n" +
 			"                                             │                       │   │                   │       ├─ colSet: (101,103)\n" +
-			"                                             │                       │   │                   │       ├─ tableId: 12\n" +
-			"                                             │                       │   │                   │       └─ Table\n" +
-			"                                             │                       │   │                   │           ├─ name: THNTS\n" +
-			"                                             │                       │   │                   │           └─ columns: [id ixuxu]\n" +
-			"                                             │                       │   │                   └─ Filter\n" +
-			"                                             │                       │   │                       ├─ HashIn\n" +
-			"                                             │                       │   │                       │   ├─ cla.FTQLQ:1!null\n" +
-			"                                             │                       │   │                       │   └─ TUPLE(SQ1 (longtext))\n" +
+			"                                             │                       │   │                   │       └─ tableId: 12\n" +
+			"                                             │                       │   │                   └─ HashLookup\n" +
+			"                                             │                       │   │                       ├─ left-key: TUPLE(bs.IXUXU:10)\n" +
+			"                                             │                       │   │                       ├─ right-key: TUPLE(cla.id:0!null)\n" +
 			"                                             │                       │   │                       └─ TableAlias(cla)\n" +
 			"                                             │                       │   │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │                       │   │                               ├─ index: [YK2GW.id]\n" +
-			"                                             │                       │   │                               ├─ static: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │                       │   │                               ├─ static: [{[SQ1, SQ1]}]\n" +
 			"                                             │                       │   │                               ├─ colSet: (105,106)\n" +
 			"                                             │                       │   │                               ├─ tableId: 13\n" +
 			"                                             │                       │   │                               └─ Table\n" +
@@ -8647,17 +8637,17 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id, yk2gw.FTQLQ as T4IBQ]\n" +
-			"                                             │   │   │   │       └─ MergeJoin (estimated cost=5070.940 rows=2498)\n" +
-			"                                             │   │   │   │           ├─ cmp: (thnts.IXUXU = yk2gw.id)\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │       └─ HashJoin (estimated cost=2919.960 rows=2498)\n" +
+			"                                             │   │   │   │           ├─ (thnts.IXUXU = yk2gw.id)\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
 			"                                             │   │   │   │           │   └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ (yk2gw.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: (thnts.IXUXU)\n" +
+			"                                             │   │   │   │               ├─ right-key: (yk2gw.id)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   └─ columns: [id ftqlq]\n" +
 			"                                             │   │   │   └─ HashLookup\n" +
 			"                                             │   │   │       ├─ left-key: (bs.id)\n" +
@@ -8770,19 +8760,19 @@ WHERE
 			"                                             │                       │   │           └─ HashLookup\n" +
 			"                                             │                       │   │               ├─ left-key: (mf.GXLUB)\n" +
 			"                                             │                       │   │               ├─ right-key: (bs.id)\n" +
-			"                                             │                       │   │               └─ MergeJoin\n" +
-			"                                             │                       │   │                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"                                             │                       │   │               └─ HashJoin\n" +
+			"                                             │                       │   │                   ├─ (bs.IXUXU = cla.id)\n" +
 			"                                             │                       │   │                   ├─ TableAlias(bs)\n" +
-			"                                             │                       │   │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                             │                       │   │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │                       │   │                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                   │   └─ Table\n" +
+			"                                             │                       │   │                   │       ├─ name: THNTS\n" +
 			"                                             │                       │   │                   │       └─ columns: [id ixuxu]\n" +
-			"                                             │                       │   │                   └─ Filter\n" +
-			"                                             │                       │   │                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │                       │   │                   └─ HashLookup\n" +
+			"                                             │                       │   │                       ├─ left-key: (bs.IXUXU)\n" +
+			"                                             │                       │   │                       ├─ right-key: (cla.id)\n" +
 			"                                             │                       │   │                       └─ TableAlias(cla)\n" +
 			"                                             │                       │   │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │                       │   │                               ├─ index: [YK2GW.id]\n" +
-			"                                             │                       │   │                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │                       │   │                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │                       │   │                               └─ columns: [id ftqlq]\n" +
 			"                                             │                       │   └─ TableAlias(w2mao)\n" +
 			"                                             │                       │       └─ IndexedTableAccess(SEQS3)\n" +
@@ -8858,17 +8848,17 @@ WHERE
 			"                                             │   │   │   │   ├─ tableId: 9\n" +
 			"                                             │   │   │   │   └─ Project\n" +
 			"                                             │   │   │   │       ├─ columns: [thnts.id, yk2gw.FTQLQ as T4IBQ]\n" +
-			"                                             │   │   │   │       └─ MergeJoin (estimated cost=5070.940 rows=2498) (actual rows=0 loops=1)\n" +
-			"                                             │   │   │   │           ├─ cmp: (thnts.IXUXU = yk2gw.id)\n" +
-			"                                             │   │   │   │           ├─ IndexedTableAccess(THNTS)\n" +
-			"                                             │   │   │   │           │   ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │   │   │   │           │   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │       └─ HashJoin (estimated cost=2919.960 rows=2498) (actual rows=0 loops=1)\n" +
+			"                                             │   │   │   │           ├─ (thnts.IXUXU = yk2gw.id)\n" +
+			"                                             │   │   │   │           ├─ Table\n" +
+			"                                             │   │   │   │           │   ├─ name: THNTS\n" +
 			"                                             │   │   │   │           │   └─ columns: [id ixuxu]\n" +
-			"                                             │   │   │   │           └─ Filter\n" +
-			"                                             │   │   │   │               ├─ (yk2gw.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │   │   │   │           └─ HashLookup\n" +
+			"                                             │   │   │   │               ├─ left-key: (thnts.IXUXU)\n" +
+			"                                             │   │   │   │               ├─ right-key: (yk2gw.id)\n" +
 			"                                             │   │   │   │               └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │   │   │   │                   ├─ index: [YK2GW.id]\n" +
-			"                                             │   │   │   │                   ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │   │   │   │                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │   │   │   │                   ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │   │   │   │                   └─ columns: [id ftqlq]\n" +
 			"                                             │   │   │   └─ HashLookup\n" +
 			"                                             │   │   │       ├─ left-key: (bs.id)\n" +
@@ -8981,19 +8971,19 @@ WHERE
 			"                                             │                       │   │           └─ HashLookup\n" +
 			"                                             │                       │   │               ├─ left-key: (mf.GXLUB)\n" +
 			"                                             │                       │   │               ├─ right-key: (bs.id)\n" +
-			"                                             │                       │   │               └─ MergeJoin\n" +
-			"                                             │                       │   │                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"                                             │                       │   │               └─ HashJoin\n" +
+			"                                             │                       │   │                   ├─ (bs.IXUXU = cla.id)\n" +
 			"                                             │                       │   │                   ├─ TableAlias(bs)\n" +
-			"                                             │                       │   │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                             │                       │   │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                             │                       │   │                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                   │   └─ Table\n" +
+			"                                             │                       │   │                   │       ├─ name: THNTS\n" +
 			"                                             │                       │   │                   │       └─ columns: [id ixuxu]\n" +
-			"                                             │                       │   │                   └─ Filter\n" +
-			"                                             │                       │   │                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                             │                       │   │                   └─ HashLookup\n" +
+			"                                             │                       │   │                       ├─ left-key: (bs.IXUXU)\n" +
+			"                                             │                       │   │                       ├─ right-key: (cla.id)\n" +
 			"                                             │                       │   │                       └─ TableAlias(cla)\n" +
 			"                                             │                       │   │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                             │                       │   │                               ├─ index: [YK2GW.id]\n" +
-			"                                             │                       │   │                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                             │                       │   │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                             │                       │   │                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                             │                       │   │                               └─ columns: [id ftqlq]\n" +
 			"                                             │                       │   └─ TableAlias(w2mao)\n" +
 			"                                             │                       │       └─ IndexedTableAccess(SEQS3)\n" +
@@ -10122,7 +10112,7 @@ WHERE
 			"             │   │   ├─ colSet: (126-132)\n" +
 			"             │   │   ├─ tableId: 15\n" +
 			"             │   │   └─ Project\n" +
-			"             │   │       ├─ columns: [cla.FTQLQ:15!null->T4IBQ:0, sn.id:0!null->BDNYB:0, aac.BTXC5:13->BTXC5:0, mf.id:2!null->Z7CP5:0, CASE  WHEN NOT\n" +
+			"             │   │       ├─ columns: [cla.FTQLQ:17!null->T4IBQ:0, sn.id:0!null->BDNYB:0, aac.BTXC5:13->BTXC5:0, mf.id:2!null->Z7CP5:0, CASE  WHEN NOT\n" +
 			"             │   │       │   └─ mf.LT7K6:7 IS NULL\n" +
 			"             │   │       │   THEN mf.LT7K6:7 ELSE mf.SPPYD:8 END->vaf:0, CASE  WHEN NOT\n" +
 			"             │   │       │   └─ mf.QCGTS:9 IS NULL\n" +
@@ -10137,7 +10127,7 @@ WHERE
 			"             │   │           ├─ HashJoin\n" +
 			"             │   │           │   ├─ Eq\n" +
 			"             │   │           │   │   ├─ mf.GXLUB:3!null\n" +
-			"             │   │           │   │   └─ bs.id:16!null\n" +
+			"             │   │           │   │   └─ bs.id:14!null\n" +
 			"             │   │           │   ├─ LookupJoin\n" +
 			"             │   │           │   │   ├─ LookupJoin\n" +
 			"             │   │           │   │   │   ├─ LookupJoin\n" +
@@ -10180,33 +10170,29 @@ WHERE
 			"             │   │           │   │               └─ columns: [id btxc5]\n" +
 			"             │   │           │   └─ HashLookup\n" +
 			"             │   │           │       ├─ left-key: TUPLE(mf.GXLUB:3!null)\n" +
-			"             │   │           │       ├─ right-key: TUPLE(bs.id:2!null)\n" +
-			"             │   │           │       └─ MergeJoin\n" +
-			"             │   │           │           ├─ cmp: Eq\n" +
-			"             │   │           │           │   ├─ cla.id:14!null\n" +
-			"             │   │           │           │   └─ bs.IXUXU:17\n" +
-			"             │   │           │           ├─ Filter\n" +
-			"             │   │           │           │   ├─ HashIn\n" +
-			"             │   │           │           │   │   ├─ cla.FTQLQ:1!null\n" +
-			"             │   │           │           │   │   └─ TUPLE(SQ1 (longtext))\n" +
-			"             │   │           │           │   └─ TableAlias(cla)\n" +
-			"             │   │           │           │       └─ IndexedTableAccess(YK2GW)\n" +
-			"             │   │           │           │           ├─ index: [YK2GW.id]\n" +
-			"             │   │           │           │           ├─ static: [{[NULL, ∞)}]\n" +
-			"             │   │           │           │           ├─ colSet: (1,2)\n" +
-			"             │   │           │           │           ├─ tableId: 1\n" +
-			"             │   │           │           │           └─ Table\n" +
-			"             │   │           │           │               ├─ name: YK2GW\n" +
-			"             │   │           │           │               └─ columns: [id ftqlq]\n" +
-			"             │   │           │           └─ TableAlias(bs)\n" +
-			"             │   │           │               └─ IndexedTableAccess(THNTS)\n" +
-			"             │   │           │                   ├─ index: [THNTS.IXUXU]\n" +
-			"             │   │           │                   ├─ static: [{[NULL, ∞)}]\n" +
-			"             │   │           │                   ├─ colSet: (31,33)\n" +
-			"             │   │           │                   ├─ tableId: 2\n" +
-			"             │   │           │                   └─ Table\n" +
-			"             │   │           │                       ├─ name: THNTS\n" +
-			"             │   │           │                       └─ columns: [id ixuxu]\n" +
+			"             │   │           │       ├─ right-key: TUPLE(bs.id:0!null)\n" +
+			"             │   │           │       └─ HashJoin\n" +
+			"             │   │           │           ├─ Eq\n" +
+			"             │   │           │           │   ├─ bs.IXUXU:15\n" +
+			"             │   │           │           │   └─ cla.id:16!null\n" +
+			"             │   │           │           ├─ TableAlias(bs)\n" +
+			"             │   │           │           │   └─ Table\n" +
+			"             │   │           │           │       ├─ name: THNTS\n" +
+			"             │   │           │           │       ├─ columns: [id ixuxu]\n" +
+			"             │   │           │           │       ├─ colSet: (31,33)\n" +
+			"             │   │           │           │       └─ tableId: 2\n" +
+			"             │   │           │           └─ HashLookup\n" +
+			"             │   │           │               ├─ left-key: TUPLE(bs.IXUXU:15)\n" +
+			"             │   │           │               ├─ right-key: TUPLE(cla.id:0!null)\n" +
+			"             │   │           │               └─ TableAlias(cla)\n" +
+			"             │   │           │                   └─ IndexedTableAccess(YK2GW)\n" +
+			"             │   │           │                       ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │   │           │                       ├─ static: [{[SQ1, SQ1]}]\n" +
+			"             │   │           │                       ├─ colSet: (1,2)\n" +
+			"             │   │           │                       ├─ tableId: 1\n" +
+			"             │   │           │                       └─ Table\n" +
+			"             │   │           │                           ├─ name: YK2GW\n" +
+			"             │   │           │                           └─ columns: [id ftqlq]\n" +
 			"             │   │           └─ HashLookup\n" +
 			"             │   │               ├─ left-key: TUPLE(w2mao.YH4XB:11!null)\n" +
 			"             │   │               ├─ right-key: TUPLE(vc.id:0!null)\n" +
@@ -10343,20 +10329,20 @@ WHERE
 			"             │   │           │   └─ HashLookup\n" +
 			"             │   │           │       ├─ left-key: (mf.GXLUB)\n" +
 			"             │   │           │       ├─ right-key: (bs.id)\n" +
-			"             │   │           │       └─ MergeJoin (estimated cost=5070.940 rows=2498)\n" +
-			"             │   │           │           ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"             │   │           │           ├─ Filter\n" +
-			"             │   │           │           │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"             │   │           │           │   └─ TableAlias(cla)\n" +
-			"             │   │           │           │       └─ IndexedTableAccess(YK2GW)\n" +
-			"             │   │           │           │           ├─ index: [YK2GW.id]\n" +
-			"             │   │           │           │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"             │   │           │           │           └─ columns: [id ftqlq]\n" +
-			"             │   │           │           └─ TableAlias(bs)\n" +
-			"             │   │           │               └─ IndexedTableAccess(THNTS)\n" +
-			"             │   │           │                   ├─ index: [THNTS.IXUXU]\n" +
-			"             │   │           │                   ├─ filters: [{[NULL, ∞)}]\n" +
-			"             │   │           │                   └─ columns: [id ixuxu]\n" +
+			"             │   │           │       └─ HashJoin (estimated cost=2919.960 rows=2498)\n" +
+			"             │   │           │           ├─ (bs.IXUXU = cla.id)\n" +
+			"             │   │           │           ├─ TableAlias(bs)\n" +
+			"             │   │           │           │   └─ Table\n" +
+			"             │   │           │           │       ├─ name: THNTS\n" +
+			"             │   │           │           │       └─ columns: [id ixuxu]\n" +
+			"             │   │           │           └─ HashLookup\n" +
+			"             │   │           │               ├─ left-key: (bs.IXUXU)\n" +
+			"             │   │           │               ├─ right-key: (cla.id)\n" +
+			"             │   │           │               └─ TableAlias(cla)\n" +
+			"             │   │           │                   └─ IndexedTableAccess(YK2GW)\n" +
+			"             │   │           │                       ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │   │           │                       ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"             │   │           │                       └─ columns: [id ftqlq]\n" +
 			"             │   │           └─ HashLookup\n" +
 			"             │   │               ├─ left-key: (w2mao.YH4XB)\n" +
 			"             │   │               ├─ right-key: (vc.id)\n" +
@@ -10463,20 +10449,20 @@ WHERE
 			"             │   │           │   └─ HashLookup\n" +
 			"             │   │           │       ├─ left-key: (mf.GXLUB)\n" +
 			"             │   │           │       ├─ right-key: (bs.id)\n" +
-			"             │   │           │       └─ MergeJoin (estimated cost=5070.940 rows=2498)\n" +
-			"             │   │           │           ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"             │   │           │           ├─ Filter\n" +
-			"             │   │           │           │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"             │   │           │           │   └─ TableAlias(cla)\n" +
-			"             │   │           │           │       └─ IndexedTableAccess(YK2GW)\n" +
-			"             │   │           │           │           ├─ index: [YK2GW.id]\n" +
-			"             │   │           │           │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"             │   │           │           │           └─ columns: [id ftqlq]\n" +
-			"             │   │           │           └─ TableAlias(bs)\n" +
-			"             │   │           │               └─ IndexedTableAccess(THNTS)\n" +
-			"             │   │           │                   ├─ index: [THNTS.IXUXU]\n" +
-			"             │   │           │                   ├─ filters: [{[NULL, ∞)}]\n" +
-			"             │   │           │                   └─ columns: [id ixuxu]\n" +
+			"             │   │           │       └─ HashJoin (estimated cost=2919.960 rows=2498)\n" +
+			"             │   │           │           ├─ (bs.IXUXU = cla.id)\n" +
+			"             │   │           │           ├─ TableAlias(bs)\n" +
+			"             │   │           │           │   └─ Table\n" +
+			"             │   │           │           │       ├─ name: THNTS\n" +
+			"             │   │           │           │       └─ columns: [id ixuxu]\n" +
+			"             │   │           │           └─ HashLookup\n" +
+			"             │   │           │               ├─ left-key: (bs.IXUXU)\n" +
+			"             │   │           │               ├─ right-key: (cla.id)\n" +
+			"             │   │           │               └─ TableAlias(cla)\n" +
+			"             │   │           │                   └─ IndexedTableAccess(YK2GW)\n" +
+			"             │   │           │                       ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │   │           │                       ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"             │   │           │                       └─ columns: [id ftqlq]\n" +
 			"             │   │           └─ HashLookup\n" +
 			"             │   │               ├─ left-key: (w2mao.YH4XB)\n" +
 			"             │   │               ├─ right-key: (vc.id)\n" +
@@ -11306,10 +11292,10 @@ WHERE
 			"                 │       ├─ colSet: (246-248)\n" +
 			"                 │       ├─ tableId: 24\n" +
 			"                 │       └─ Project\n" +
-			"                 │           ├─ columns: [cla.FTQLQ:4!null, mf.LUEVY:1!null, mf.M22QN:2!null]\n" +
+			"                 │           ├─ columns: [cla.FTQLQ:6!null, mf.LUEVY:1!null, mf.M22QN:2!null]\n" +
 			"                 │           └─ HashJoin\n" +
 			"                 │               ├─ Eq\n" +
-			"                 │               │   ├─ bs.id:5!null\n" +
+			"                 │               │   ├─ bs.id:3!null\n" +
 			"                 │               │   └─ mf.GXLUB:0!null\n" +
 			"                 │               ├─ TableAlias(mf)\n" +
 			"                 │               │   └─ Table\n" +
@@ -11319,33 +11305,29 @@ WHERE
 			"                 │               │       └─ tableId: 23\n" +
 			"                 │               └─ HashLookup\n" +
 			"                 │                   ├─ left-key: TUPLE(mf.GXLUB:0!null)\n" +
-			"                 │                   ├─ right-key: TUPLE(bs.id:2!null)\n" +
-			"                 │                   └─ MergeJoin\n" +
-			"                 │                       ├─ cmp: Eq\n" +
-			"                 │                       │   ├─ cla.id:3!null\n" +
-			"                 │                       │   └─ bs.IXUXU:6\n" +
-			"                 │                       ├─ Filter\n" +
-			"                 │                       │   ├─ HashIn\n" +
-			"                 │                       │   │   ├─ cla.FTQLQ:1!null\n" +
-			"                 │                       │   │   └─ TUPLE(SQ1 (longtext))\n" +
-			"                 │                       │   └─ TableAlias(cla)\n" +
-			"                 │                       │       └─ IndexedTableAccess(YK2GW)\n" +
-			"                 │                       │           ├─ index: [YK2GW.id]\n" +
-			"                 │                       │           ├─ static: [{[NULL, ∞)}]\n" +
-			"                 │                       │           ├─ colSet: (195,196)\n" +
-			"                 │                       │           ├─ tableId: 21\n" +
-			"                 │                       │           └─ Table\n" +
-			"                 │                       │               ├─ name: YK2GW\n" +
-			"                 │                       │               └─ columns: [id ftqlq]\n" +
-			"                 │                       └─ TableAlias(bs)\n" +
-			"                 │                           └─ IndexedTableAccess(THNTS)\n" +
-			"                 │                               ├─ index: [THNTS.IXUXU]\n" +
-			"                 │                               ├─ static: [{[NULL, ∞)}]\n" +
-			"                 │                               ├─ colSet: (225,227)\n" +
-			"                 │                               ├─ tableId: 22\n" +
-			"                 │                               └─ Table\n" +
-			"                 │                                   ├─ name: THNTS\n" +
-			"                 │                                   └─ columns: [id ixuxu]\n" +
+			"                 │                   ├─ right-key: TUPLE(bs.id:0!null)\n" +
+			"                 │                   └─ HashJoin\n" +
+			"                 │                       ├─ Eq\n" +
+			"                 │                       │   ├─ cla.id:5!null\n" +
+			"                 │                       │   └─ bs.IXUXU:4\n" +
+			"                 │                       ├─ TableAlias(bs)\n" +
+			"                 │                       │   └─ Table\n" +
+			"                 │                       │       ├─ name: THNTS\n" +
+			"                 │                       │       ├─ columns: [id ixuxu]\n" +
+			"                 │                       │       ├─ colSet: (225,227)\n" +
+			"                 │                       │       └─ tableId: 22\n" +
+			"                 │                       └─ HashLookup\n" +
+			"                 │                           ├─ left-key: TUPLE(bs.IXUXU:4)\n" +
+			"                 │                           ├─ right-key: TUPLE(cla.id:0!null)\n" +
+			"                 │                           └─ TableAlias(cla)\n" +
+			"                 │                               └─ IndexedTableAccess(YK2GW)\n" +
+			"                 │                                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                 │                                   ├─ static: [{[SQ1, SQ1]}]\n" +
+			"                 │                                   ├─ colSet: (195,196)\n" +
+			"                 │                                   ├─ tableId: 21\n" +
+			"                 │                                   └─ Table\n" +
+			"                 │                                       ├─ name: YK2GW\n" +
+			"                 │                                       └─ columns: [id ftqlq]\n" +
 			"                 └─ TableAlias(aac)\n" +
 			"                     └─ IndexedTableAccess(TPXBU)\n" +
 			"                         ├─ index: [TPXBU.id]\n" +
@@ -11687,20 +11669,20 @@ WHERE
 			"                 │               └─ HashLookup\n" +
 			"                 │                   ├─ left-key: (mf.GXLUB)\n" +
 			"                 │                   ├─ right-key: (bs.id)\n" +
-			"                 │                   └─ MergeJoin\n" +
-			"                 │                       ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"                 │                       ├─ Filter\n" +
-			"                 │                       │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"                 │                       │   └─ TableAlias(cla)\n" +
-			"                 │                       │       └─ IndexedTableAccess(YK2GW)\n" +
-			"                 │                       │           ├─ index: [YK2GW.id]\n" +
-			"                 │                       │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"                 │                       │           └─ columns: [id ftqlq]\n" +
-			"                 │                       └─ TableAlias(bs)\n" +
-			"                 │                           └─ IndexedTableAccess(THNTS)\n" +
-			"                 │                               ├─ index: [THNTS.IXUXU]\n" +
-			"                 │                               ├─ filters: [{[NULL, ∞)}]\n" +
-			"                 │                               └─ columns: [id ixuxu]\n" +
+			"                 │                   └─ HashJoin\n" +
+			"                 │                       ├─ (cla.id = bs.IXUXU)\n" +
+			"                 │                       ├─ TableAlias(bs)\n" +
+			"                 │                       │   └─ Table\n" +
+			"                 │                       │       ├─ name: THNTS\n" +
+			"                 │                       │       └─ columns: [id ixuxu]\n" +
+			"                 │                       └─ HashLookup\n" +
+			"                 │                           ├─ left-key: (bs.IXUXU)\n" +
+			"                 │                           ├─ right-key: (cla.id)\n" +
+			"                 │                           └─ TableAlias(cla)\n" +
+			"                 │                               └─ IndexedTableAccess(YK2GW)\n" +
+			"                 │                                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                 │                                   ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"                 │                                   └─ columns: [id ftqlq]\n" +
 			"                 └─ TableAlias(aac)\n" +
 			"                     └─ IndexedTableAccess(TPXBU)\n" +
 			"                         ├─ index: [TPXBU.id]\n" +
@@ -12037,20 +12019,20 @@ WHERE
 			"                 │               └─ HashLookup\n" +
 			"                 │                   ├─ left-key: (mf.GXLUB)\n" +
 			"                 │                   ├─ right-key: (bs.id)\n" +
-			"                 │                   └─ MergeJoin\n" +
-			"                 │                       ├─ cmp: (cla.id = bs.IXUXU)\n" +
-			"                 │                       ├─ Filter\n" +
-			"                 │                       │   ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
-			"                 │                       │   └─ TableAlias(cla)\n" +
-			"                 │                       │       └─ IndexedTableAccess(YK2GW)\n" +
-			"                 │                       │           ├─ index: [YK2GW.id]\n" +
-			"                 │                       │           ├─ filters: [{[NULL, ∞)}]\n" +
-			"                 │                       │           └─ columns: [id ftqlq]\n" +
-			"                 │                       └─ TableAlias(bs)\n" +
-			"                 │                           └─ IndexedTableAccess(THNTS)\n" +
-			"                 │                               ├─ index: [THNTS.IXUXU]\n" +
-			"                 │                               ├─ filters: [{[NULL, ∞)}]\n" +
-			"                 │                               └─ columns: [id ixuxu]\n" +
+			"                 │                   └─ HashJoin\n" +
+			"                 │                       ├─ (cla.id = bs.IXUXU)\n" +
+			"                 │                       ├─ TableAlias(bs)\n" +
+			"                 │                       │   └─ Table\n" +
+			"                 │                       │       ├─ name: THNTS\n" +
+			"                 │                       │       └─ columns: [id ixuxu]\n" +
+			"                 │                       └─ HashLookup\n" +
+			"                 │                           ├─ left-key: (bs.IXUXU)\n" +
+			"                 │                           ├─ right-key: (cla.id)\n" +
+			"                 │                           └─ TableAlias(cla)\n" +
+			"                 │                               └─ IndexedTableAccess(YK2GW)\n" +
+			"                 │                                   ├─ index: [YK2GW.FTQLQ]\n" +
+			"                 │                                   ├─ filters: [{[SQ1, SQ1]}]\n" +
+			"                 │                                   └─ columns: [id ftqlq]\n" +
 			"                 └─ TableAlias(aac)\n" +
 			"                     └─ IndexedTableAccess(TPXBU)\n" +
 			"                         ├─ index: [TPXBU.id]\n" +
@@ -14655,27 +14637,23 @@ WHERE
 			"             │                                           └─ HashLookup\n" +
 			"             │                                               ├─ left-key: TUPLE(mf.GXLUB:2!null)\n" +
 			"             │                                               ├─ right-key: TUPLE(bs.id:0!null)\n" +
-			"             │                                               └─ MergeJoin\n" +
-			"             │                                                   ├─ cmp: Eq\n" +
-			"             │                                                   │   ├─ bs.IXUXU:6\n" +
-			"             │                                                   │   └─ cla.id:7!null\n" +
+			"             │                                               └─ HashJoin\n" +
+			"             │                                                   ├─ Eq\n" +
+			"             │                                                   │   ├─ cla.id:7!null\n" +
+			"             │                                                   │   └─ bs.IXUXU:6\n" +
 			"             │                                                   ├─ TableAlias(bs)\n" +
-			"             │                                                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"             │                                                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"             │                                                   │       ├─ static: [{[NULL, ∞)}]\n" +
+			"             │                                                   │   └─ Table\n" +
+			"             │                                                   │       ├─ name: THNTS\n" +
+			"             │                                                   │       ├─ columns: [id ixuxu]\n" +
 			"             │                                                   │       ├─ colSet: (110,112)\n" +
-			"             │                                                   │       ├─ tableId: 13\n" +
-			"             │                                                   │       └─ Table\n" +
-			"             │                                                   │           ├─ name: THNTS\n" +
-			"             │                                                   │           └─ columns: [id ixuxu]\n" +
-			"             │                                                   └─ Filter\n" +
-			"             │                                                       ├─ HashIn\n" +
-			"             │                                                       │   ├─ cla.FTQLQ:1!null\n" +
-			"             │                                                       │   └─ TUPLE(SQ1 (longtext))\n" +
+			"             │                                                   │       └─ tableId: 13\n" +
+			"             │                                                   └─ HashLookup\n" +
+			"             │                                                       ├─ left-key: TUPLE(bs.IXUXU:6)\n" +
+			"             │                                                       ├─ right-key: TUPLE(cla.id:0!null)\n" +
 			"             │                                                       └─ TableAlias(cla)\n" +
 			"             │                                                           └─ IndexedTableAccess(YK2GW)\n" +
-			"             │                                                               ├─ index: [YK2GW.id]\n" +
-			"             │                                                               ├─ static: [{[NULL, ∞)}]\n" +
+			"             │                                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │                                                               ├─ static: [{[SQ1, SQ1]}]\n" +
 			"             │                                                               ├─ colSet: (114,115)\n" +
 			"             │                                                               ├─ tableId: 14\n" +
 			"             │                                                               └─ Table\n" +
@@ -14738,27 +14716,23 @@ WHERE
 			"                                         │           └─ HashLookup\n" +
 			"                                         │               ├─ left-key: TUPLE(mf.GXLUB:2!null)\n" +
 			"                                         │               ├─ right-key: TUPLE(bs.id:0!null)\n" +
-			"                                         │               └─ MergeJoin\n" +
-			"                                         │                   ├─ cmp: Eq\n" +
-			"                                         │                   │   ├─ bs.IXUXU:6\n" +
-			"                                         │                   │   └─ cla.id:7!null\n" +
+			"                                         │               └─ HashJoin\n" +
+			"                                         │                   ├─ Eq\n" +
+			"                                         │                   │   ├─ cla.id:7!null\n" +
+			"                                         │                   │   └─ bs.IXUXU:6\n" +
 			"                                         │                   ├─ TableAlias(bs)\n" +
-			"                                         │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                         │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                         │                   │       ├─ static: [{[NULL, ∞)}]\n" +
+			"                                         │                   │   └─ Table\n" +
+			"                                         │                   │       ├─ name: THNTS\n" +
+			"                                         │                   │       ├─ columns: [id ixuxu]\n" +
 			"                                         │                   │       ├─ colSet: (110,112)\n" +
-			"                                         │                   │       ├─ tableId: 13\n" +
-			"                                         │                   │       └─ Table\n" +
-			"                                         │                   │           ├─ name: THNTS\n" +
-			"                                         │                   │           └─ columns: [id ixuxu]\n" +
-			"                                         │                   └─ Filter\n" +
-			"                                         │                       ├─ HashIn\n" +
-			"                                         │                       │   ├─ cla.FTQLQ:1!null\n" +
-			"                                         │                       │   └─ TUPLE(SQ1 (longtext))\n" +
+			"                                         │                   │       └─ tableId: 13\n" +
+			"                                         │                   └─ HashLookup\n" +
+			"                                         │                       ├─ left-key: TUPLE(bs.IXUXU:6)\n" +
+			"                                         │                       ├─ right-key: TUPLE(cla.id:0!null)\n" +
 			"                                         │                       └─ TableAlias(cla)\n" +
 			"                                         │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                         │                               ├─ index: [YK2GW.id]\n" +
-			"                                         │                               ├─ static: [{[NULL, ∞)}]\n" +
+			"                                         │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                         │                               ├─ static: [{[SQ1, SQ1]}]\n" +
 			"                                         │                               ├─ colSet: (114,115)\n" +
 			"                                         │                               ├─ tableId: 14\n" +
 			"                                         │                               └─ Table\n" +
@@ -15347,19 +15321,19 @@ WHERE
 			"             │                                           └─ HashLookup\n" +
 			"             │                                               ├─ left-key: (mf.GXLUB)\n" +
 			"             │                                               ├─ right-key: (bs.id)\n" +
-			"             │                                               └─ MergeJoin\n" +
-			"             │                                                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"             │                                               └─ HashJoin\n" +
+			"             │                                                   ├─ (cla.id = bs.IXUXU)\n" +
 			"             │                                                   ├─ TableAlias(bs)\n" +
-			"             │                                                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"             │                                                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"             │                                                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"             │                                                   │   └─ Table\n" +
+			"             │                                                   │       ├─ name: THNTS\n" +
 			"             │                                                   │       └─ columns: [id ixuxu]\n" +
-			"             │                                                   └─ Filter\n" +
-			"             │                                                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"             │                                                   └─ HashLookup\n" +
+			"             │                                                       ├─ left-key: (bs.IXUXU)\n" +
+			"             │                                                       ├─ right-key: (cla.id)\n" +
 			"             │                                                       └─ TableAlias(cla)\n" +
 			"             │                                                           └─ IndexedTableAccess(YK2GW)\n" +
-			"             │                                                               ├─ index: [YK2GW.id]\n" +
-			"             │                                                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"             │                                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │                                                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"             │                                                               └─ columns: [id ftqlq]\n" +
 			"             └─ HashLookup\n" +
 			"                 ├─ left-key: ((fs.T4IBQ, fs.M6T2N, fs.BTXC5, fs.TUV25))\n" +
@@ -15401,19 +15375,19 @@ WHERE
 			"                                         │           └─ HashLookup\n" +
 			"                                         │               ├─ left-key: (mf.GXLUB)\n" +
 			"                                         │               ├─ right-key: (bs.id)\n" +
-			"                                         │               └─ MergeJoin\n" +
-			"                                         │                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"                                         │               └─ HashJoin\n" +
+			"                                         │                   ├─ (cla.id = bs.IXUXU)\n" +
 			"                                         │                   ├─ TableAlias(bs)\n" +
-			"                                         │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                         │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                         │                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                         │                   │   └─ Table\n" +
+			"                                         │                   │       ├─ name: THNTS\n" +
 			"                                         │                   │       └─ columns: [id ixuxu]\n" +
-			"                                         │                   └─ Filter\n" +
-			"                                         │                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                         │                   └─ HashLookup\n" +
+			"                                         │                       ├─ left-key: (bs.IXUXU)\n" +
+			"                                         │                       ├─ right-key: (cla.id)\n" +
 			"                                         │                       └─ TableAlias(cla)\n" +
 			"                                         │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                         │                               ├─ index: [YK2GW.id]\n" +
-			"                                         │                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                         │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                         │                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                         │                               └─ columns: [id ftqlq]\n" +
 			"                                         └─ HashLookup\n" +
 			"                                             ├─ left-key: (cld.BDNYB, cld.M22QN)\n" +
@@ -15866,19 +15840,19 @@ WHERE
 			"             │                                           └─ HashLookup\n" +
 			"             │                                               ├─ left-key: (mf.GXLUB)\n" +
 			"             │                                               ├─ right-key: (bs.id)\n" +
-			"             │                                               └─ MergeJoin\n" +
-			"             │                                                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"             │                                               └─ HashJoin\n" +
+			"             │                                                   ├─ (cla.id = bs.IXUXU)\n" +
 			"             │                                                   ├─ TableAlias(bs)\n" +
-			"             │                                                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"             │                                                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"             │                                                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"             │                                                   │   └─ Table\n" +
+			"             │                                                   │       ├─ name: THNTS\n" +
 			"             │                                                   │       └─ columns: [id ixuxu]\n" +
-			"             │                                                   └─ Filter\n" +
-			"             │                                                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"             │                                                   └─ HashLookup\n" +
+			"             │                                                       ├─ left-key: (bs.IXUXU)\n" +
+			"             │                                                       ├─ right-key: (cla.id)\n" +
 			"             │                                                       └─ TableAlias(cla)\n" +
 			"             │                                                           └─ IndexedTableAccess(YK2GW)\n" +
-			"             │                                                               ├─ index: [YK2GW.id]\n" +
-			"             │                                                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"             │                                                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"             │                                                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"             │                                                               └─ columns: [id ftqlq]\n" +
 			"             └─ HashLookup\n" +
 			"                 ├─ left-key: ((fs.T4IBQ, fs.M6T2N, fs.BTXC5, fs.TUV25))\n" +
@@ -15920,19 +15894,19 @@ WHERE
 			"                                         │           └─ HashLookup\n" +
 			"                                         │               ├─ left-key: (mf.GXLUB)\n" +
 			"                                         │               ├─ right-key: (bs.id)\n" +
-			"                                         │               └─ MergeJoin\n" +
-			"                                         │                   ├─ cmp: (bs.IXUXU = cla.id)\n" +
+			"                                         │               └─ HashJoin\n" +
+			"                                         │                   ├─ (cla.id = bs.IXUXU)\n" +
 			"                                         │                   ├─ TableAlias(bs)\n" +
-			"                                         │                   │   └─ IndexedTableAccess(THNTS)\n" +
-			"                                         │                   │       ├─ index: [THNTS.IXUXU]\n" +
-			"                                         │                   │       ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                         │                   │   └─ Table\n" +
+			"                                         │                   │       ├─ name: THNTS\n" +
 			"                                         │                   │       └─ columns: [id ixuxu]\n" +
-			"                                         │                   └─ Filter\n" +
-			"                                         │                       ├─ (cla.FTQLQ HASH IN ('SQ1'))\n" +
+			"                                         │                   └─ HashLookup\n" +
+			"                                         │                       ├─ left-key: (bs.IXUXU)\n" +
+			"                                         │                       ├─ right-key: (cla.id)\n" +
 			"                                         │                       └─ TableAlias(cla)\n" +
 			"                                         │                           └─ IndexedTableAccess(YK2GW)\n" +
-			"                                         │                               ├─ index: [YK2GW.id]\n" +
-			"                                         │                               ├─ filters: [{[NULL, ∞)}]\n" +
+			"                                         │                               ├─ index: [YK2GW.FTQLQ]\n" +
+			"                                         │                               ├─ filters: [{[SQ1, SQ1]}]\n" +
 			"                                         │                               └─ columns: [id ftqlq]\n" +
 			"                                         └─ HashLookup\n" +
 			"                                             ├─ left-key: (cld.BDNYB, cld.M22QN)\n" +
@@ -18889,10 +18863,7 @@ WHERE
 			"     │       │   ├─ alias-string: select /*+ JOIN_ORDER(cla, bs) */ bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ufc.T4IBQ\n" +
 			"     │       │   └─ Project\n" +
 			"     │       │       ├─ columns: [bs.id:41!null]\n" +
-			"     │       │       └─ InnerJoin\n" +
-			"     │       │           ├─ Eq\n" +
-			"     │       │           │   ├─ cla.id:39!null\n" +
-			"     │       │           │   └─ bs.IXUXU:42\n" +
+			"     │       │       └─ LookupJoin\n" +
 			"     │       │           ├─ Filter\n" +
 			"     │       │           │   ├─ Eq\n" +
 			"     │       │           │   │   ├─ cla.FTQLQ:40!null\n" +
@@ -18907,11 +18878,14 @@ WHERE
 			"     │       │           │               ├─ name: YK2GW\n" +
 			"     │       │           │               └─ columns: [id ftqlq]\n" +
 			"     │       │           └─ TableAlias(bs)\n" +
-			"     │       │               └─ Table\n" +
-			"     │       │                   ├─ name: THNTS\n" +
-			"     │       │                   ├─ columns: [id ixuxu]\n" +
+			"     │       │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │       │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │       │                   ├─ keys: [cla.id:39!null]\n" +
 			"     │       │                   ├─ colSet: (41,43)\n" +
-			"     │       │                   └─ tableId: 5\n" +
+			"     │       │                   ├─ tableId: 5\n" +
+			"     │       │                   └─ Table\n" +
+			"     │       │                       ├─ name: THNTS\n" +
+			"     │       │                       └─ columns: [id ixuxu]\n" +
 			"     │       │  ->GXLUB:0, nd.id:11!null->LUEVY:0, nd.XQDYT:20!null->XQDYT:0, (ufc.AMYXQ:3 + 0.0 (decimal(2,1)))->AMYXQ:0, CASE  WHEN Eq\n" +
 			"     │       │   ├─ ybbg5.DZLIM:29!null\n" +
 			"     │       │   └─ KTNZ2 (longtext)\n" +
@@ -18934,10 +18908,7 @@ WHERE
 			"     │           │   ├─ alias-string: select /*+ JOIN_ORDER(cla, bs) */ bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ufc.T4IBQ\n" +
 			"     │           │   └─ Project\n" +
 			"     │           │       ├─ columns: [bs.id:33!null]\n" +
-			"     │           │       └─ InnerJoin\n" +
-			"     │           │           ├─ Eq\n" +
-			"     │           │           │   ├─ cla.id:31!null\n" +
-			"     │           │           │   └─ bs.IXUXU:34\n" +
+			"     │           │       └─ LookupJoin\n" +
 			"     │           │           ├─ Filter\n" +
 			"     │           │           │   ├─ Eq\n" +
 			"     │           │           │   │   ├─ cla.FTQLQ:32!null\n" +
@@ -18952,11 +18923,14 @@ WHERE
 			"     │           │           │               ├─ name: YK2GW\n" +
 			"     │           │           │               └─ columns: [id ftqlq]\n" +
 			"     │           │           └─ TableAlias(bs)\n" +
-			"     │           │               └─ Table\n" +
-			"     │           │                   ├─ name: THNTS\n" +
-			"     │           │                   ├─ columns: [id ixuxu]\n" +
+			"     │           │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │           │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │           │                   ├─ keys: [cla.id:31!null]\n" +
 			"     │           │                   ├─ colSet: (41,43)\n" +
-			"     │           │                   └─ tableId: 5\n" +
+			"     │           │                   ├─ tableId: 5\n" +
+			"     │           │                   └─ Table\n" +
+			"     │           │                       ├─ name: THNTS\n" +
+			"     │           │                       └─ columns: [id ixuxu]\n" +
 			"     │           │  ->GXLUB:0, nd.id:11!null->LUEVY:0, nd.XQDYT:20!null->XQDYT:0, (ufc.AMYXQ:3 + 0.0 (decimal(2,1)))->AMYXQ:0, CASE  WHEN Eq\n" +
 			"     │           │   ├─ ybbg5.DZLIM:29!null\n" +
 			"     │           │   └─ KTNZ2 (longtext)\n" +
@@ -19097,10 +19071,7 @@ WHERE
 			"     │       │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │       │   └─ Project\n" +
 			"     │       │       ├─ columns: [bs.id:14!null]\n" +
-			"     │       │       └─ InnerJoin\n" +
-			"     │       │           ├─ Eq\n" +
-			"     │       │           │   ├─ cla.id:12!null\n" +
-			"     │       │           │   └─ bs.IXUXU:15\n" +
+			"     │       │       └─ LookupJoin\n" +
 			"     │       │           ├─ Filter\n" +
 			"     │       │           │   ├─ Eq\n" +
 			"     │       │           │   │   ├─ cla.FTQLQ:13!null\n" +
@@ -19115,11 +19086,14 @@ WHERE
 			"     │       │           │               ├─ name: YK2GW\n" +
 			"     │       │           │               └─ columns: [id ftqlq]\n" +
 			"     │       │           └─ TableAlias(bs)\n" +
-			"     │       │               └─ Table\n" +
-			"     │       │                   ├─ name: THNTS\n" +
-			"     │       │                   ├─ columns: [id ixuxu]\n" +
+			"     │       │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │       │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │       │                   ├─ keys: [cla.id:12!null]\n" +
 			"     │       │                   ├─ colSet: (14,16)\n" +
-			"     │       │                   └─ tableId: 3\n" +
+			"     │       │                   ├─ tableId: 3\n" +
+			"     │       │                   └─ Table\n" +
+			"     │       │                       ├─ name: THNTS\n" +
+			"     │       │                       └─ columns: [id ixuxu]\n" +
 			"     │       │  ->GXLUB:0, Subquery\n" +
 			"     │       │   ├─ cacheable: true\n" +
 			"     │       │   ├─ alias-string: select id from XOAOP where DZLIM = 'NER'\n" +
@@ -19146,10 +19120,7 @@ WHERE
 			"     │           │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │           │   └─ Project\n" +
 			"     │           │       ├─ columns: [bs.id:9!null]\n" +
-			"     │           │       └─ InnerJoin\n" +
-			"     │           │           ├─ Eq\n" +
-			"     │           │           │   ├─ cla.id:7!null\n" +
-			"     │           │           │   └─ bs.IXUXU:10\n" +
+			"     │           │       └─ LookupJoin\n" +
 			"     │           │           ├─ Filter\n" +
 			"     │           │           │   ├─ Eq\n" +
 			"     │           │           │   │   ├─ cla.FTQLQ:8!null\n" +
@@ -19164,11 +19135,14 @@ WHERE
 			"     │           │           │               ├─ name: YK2GW\n" +
 			"     │           │           │               └─ columns: [id ftqlq]\n" +
 			"     │           │           └─ TableAlias(bs)\n" +
-			"     │           │               └─ Table\n" +
-			"     │           │                   ├─ name: THNTS\n" +
-			"     │           │                   ├─ columns: [id ixuxu]\n" +
+			"     │           │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │           │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │           │                   ├─ keys: [cla.id:7!null]\n" +
 			"     │           │                   ├─ colSet: (14,16)\n" +
-			"     │           │                   └─ tableId: 3\n" +
+			"     │           │                   ├─ tableId: 3\n" +
+			"     │           │                   └─ Table\n" +
+			"     │           │                       ├─ name: THNTS\n" +
+			"     │           │                       └─ columns: [id ixuxu]\n" +
 			"     │           │  ->GXLUB:0, Subquery\n" +
 			"     │           │   ├─ cacheable: true\n" +
 			"     │           │   ├─ alias-string: select id from XOAOP where DZLIM = 'NER'\n" +
@@ -19283,10 +19257,7 @@ WHERE
 			"     │       │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │       │   └─ Project\n" +
 			"     │       │       ├─ columns: [bs.id:14!null]\n" +
-			"     │       │       └─ InnerJoin\n" +
-			"     │       │           ├─ Eq\n" +
-			"     │       │           │   ├─ cla.id:12!null\n" +
-			"     │       │           │   └─ bs.IXUXU:15\n" +
+			"     │       │       └─ LookupJoin\n" +
 			"     │       │           ├─ Filter\n" +
 			"     │       │           │   ├─ Eq\n" +
 			"     │       │           │   │   ├─ cla.FTQLQ:13!null\n" +
@@ -19301,11 +19272,14 @@ WHERE
 			"     │       │           │               ├─ name: YK2GW\n" +
 			"     │       │           │               └─ columns: [id ftqlq]\n" +
 			"     │       │           └─ TableAlias(bs)\n" +
-			"     │       │               └─ Table\n" +
-			"     │       │                   ├─ name: THNTS\n" +
-			"     │       │                   ├─ columns: [id ixuxu]\n" +
+			"     │       │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │       │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │       │                   ├─ keys: [cla.id:12!null]\n" +
 			"     │       │                   ├─ colSet: (14,16)\n" +
-			"     │       │                   └─ tableId: 3\n" +
+			"     │       │                   ├─ tableId: 3\n" +
+			"     │       │                   └─ Table\n" +
+			"     │       │                       ├─ name: THNTS\n" +
+			"     │       │                       └─ columns: [id ixuxu]\n" +
 			"     │       │  ->GXLUB:0, Subquery\n" +
 			"     │       │   ├─ cacheable: true\n" +
 			"     │       │   ├─ alias-string: select id from XOAOP where DZLIM = 'BER'\n" +
@@ -19332,10 +19306,7 @@ WHERE
 			"     │           │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │           │   └─ Project\n" +
 			"     │           │       ├─ columns: [bs.id:9!null]\n" +
-			"     │           │       └─ InnerJoin\n" +
-			"     │           │           ├─ Eq\n" +
-			"     │           │           │   ├─ cla.id:7!null\n" +
-			"     │           │           │   └─ bs.IXUXU:10\n" +
+			"     │           │       └─ LookupJoin\n" +
 			"     │           │           ├─ Filter\n" +
 			"     │           │           │   ├─ Eq\n" +
 			"     │           │           │   │   ├─ cla.FTQLQ:8!null\n" +
@@ -19350,11 +19321,14 @@ WHERE
 			"     │           │           │               ├─ name: YK2GW\n" +
 			"     │           │           │               └─ columns: [id ftqlq]\n" +
 			"     │           │           └─ TableAlias(bs)\n" +
-			"     │           │               └─ Table\n" +
-			"     │           │                   ├─ name: THNTS\n" +
-			"     │           │                   ├─ columns: [id ixuxu]\n" +
+			"     │           │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │           │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │           │                   ├─ keys: [cla.id:7!null]\n" +
 			"     │           │                   ├─ colSet: (14,16)\n" +
-			"     │           │                   └─ tableId: 3\n" +
+			"     │           │                   ├─ tableId: 3\n" +
+			"     │           │                   └─ Table\n" +
+			"     │           │                       ├─ name: THNTS\n" +
+			"     │           │                       └─ columns: [id ixuxu]\n" +
 			"     │           │  ->GXLUB:0, Subquery\n" +
 			"     │           │   ├─ cacheable: true\n" +
 			"     │           │   ├─ alias-string: select id from XOAOP where DZLIM = 'BER'\n" +
@@ -19469,10 +19443,7 @@ WHERE
 			"     │       │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │       │   └─ Project\n" +
 			"     │       │       ├─ columns: [bs.id:14!null]\n" +
-			"     │       │       └─ InnerJoin\n" +
-			"     │       │           ├─ Eq\n" +
-			"     │       │           │   ├─ cla.id:12!null\n" +
-			"     │       │           │   └─ bs.IXUXU:15\n" +
+			"     │       │       └─ LookupJoin\n" +
 			"     │       │           ├─ Filter\n" +
 			"     │       │           │   ├─ Eq\n" +
 			"     │       │           │   │   ├─ cla.FTQLQ:13!null\n" +
@@ -19487,11 +19458,14 @@ WHERE
 			"     │       │           │               ├─ name: YK2GW\n" +
 			"     │       │           │               └─ columns: [id ftqlq]\n" +
 			"     │       │           └─ TableAlias(bs)\n" +
-			"     │       │               └─ Table\n" +
-			"     │       │                   ├─ name: THNTS\n" +
-			"     │       │                   ├─ columns: [id ixuxu]\n" +
+			"     │       │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │       │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │       │                   ├─ keys: [cla.id:12!null]\n" +
 			"     │       │                   ├─ colSet: (14,16)\n" +
-			"     │       │                   └─ tableId: 3\n" +
+			"     │       │                   ├─ tableId: 3\n" +
+			"     │       │                   └─ Table\n" +
+			"     │       │                       ├─ name: THNTS\n" +
+			"     │       │                       └─ columns: [id ixuxu]\n" +
 			"     │       │  ->GXLUB:0, Subquery\n" +
 			"     │       │   ├─ cacheable: true\n" +
 			"     │       │   ├─ alias-string: select id from XOAOP where DZLIM = 'HR'\n" +
@@ -19518,10 +19492,7 @@ WHERE
 			"     │           │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │           │   └─ Project\n" +
 			"     │           │       ├─ columns: [bs.id:9!null]\n" +
-			"     │           │       └─ InnerJoin\n" +
-			"     │           │           ├─ Eq\n" +
-			"     │           │           │   ├─ cla.id:7!null\n" +
-			"     │           │           │   └─ bs.IXUXU:10\n" +
+			"     │           │       └─ LookupJoin\n" +
 			"     │           │           ├─ Filter\n" +
 			"     │           │           │   ├─ Eq\n" +
 			"     │           │           │   │   ├─ cla.FTQLQ:8!null\n" +
@@ -19536,11 +19507,14 @@ WHERE
 			"     │           │           │               ├─ name: YK2GW\n" +
 			"     │           │           │               └─ columns: [id ftqlq]\n" +
 			"     │           │           └─ TableAlias(bs)\n" +
-			"     │           │               └─ Table\n" +
-			"     │           │                   ├─ name: THNTS\n" +
-			"     │           │                   ├─ columns: [id ixuxu]\n" +
+			"     │           │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │           │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │           │                   ├─ keys: [cla.id:7!null]\n" +
 			"     │           │                   ├─ colSet: (14,16)\n" +
-			"     │           │                   └─ tableId: 3\n" +
+			"     │           │                   ├─ tableId: 3\n" +
+			"     │           │                   └─ Table\n" +
+			"     │           │                       ├─ name: THNTS\n" +
+			"     │           │                       └─ columns: [id ixuxu]\n" +
 			"     │           │  ->GXLUB:0, Subquery\n" +
 			"     │           │   ├─ cacheable: true\n" +
 			"     │           │   ├─ alias-string: select id from XOAOP where DZLIM = 'HR'\n" +
@@ -19655,10 +19629,7 @@ WHERE
 			"     │       │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │       │   └─ Project\n" +
 			"     │       │       ├─ columns: [bs.id:14!null]\n" +
-			"     │       │       └─ InnerJoin\n" +
-			"     │       │           ├─ Eq\n" +
-			"     │       │           │   ├─ cla.id:12!null\n" +
-			"     │       │           │   └─ bs.IXUXU:15\n" +
+			"     │       │       └─ LookupJoin\n" +
 			"     │       │           ├─ Filter\n" +
 			"     │       │           │   ├─ Eq\n" +
 			"     │       │           │   │   ├─ cla.FTQLQ:13!null\n" +
@@ -19673,11 +19644,14 @@ WHERE
 			"     │       │           │               ├─ name: YK2GW\n" +
 			"     │       │           │               └─ columns: [id ftqlq]\n" +
 			"     │       │           └─ TableAlias(bs)\n" +
-			"     │       │               └─ Table\n" +
-			"     │       │                   ├─ name: THNTS\n" +
-			"     │       │                   ├─ columns: [id ixuxu]\n" +
+			"     │       │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │       │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │       │                   ├─ keys: [cla.id:12!null]\n" +
 			"     │       │                   ├─ colSet: (14,16)\n" +
-			"     │       │                   └─ tableId: 3\n" +
+			"     │       │                   ├─ tableId: 3\n" +
+			"     │       │                   └─ Table\n" +
+			"     │       │                       ├─ name: THNTS\n" +
+			"     │       │                       └─ columns: [id ixuxu]\n" +
 			"     │       │  ->GXLUB:0, Subquery\n" +
 			"     │       │   ├─ cacheable: true\n" +
 			"     │       │   ├─ alias-string: select id from XOAOP where DZLIM = 'MMR'\n" +
@@ -19704,10 +19678,7 @@ WHERE
 			"     │           │   ├─ alias-string: select bs.id from THNTS as bs join YK2GW as cla on cla.id = bs.IXUXU where cla.FTQLQ = ums.T4IBQ\n" +
 			"     │           │   └─ Project\n" +
 			"     │           │       ├─ columns: [bs.id:9!null]\n" +
-			"     │           │       └─ InnerJoin\n" +
-			"     │           │           ├─ Eq\n" +
-			"     │           │           │   ├─ cla.id:7!null\n" +
-			"     │           │           │   └─ bs.IXUXU:10\n" +
+			"     │           │       └─ LookupJoin\n" +
 			"     │           │           ├─ Filter\n" +
 			"     │           │           │   ├─ Eq\n" +
 			"     │           │           │   │   ├─ cla.FTQLQ:8!null\n" +
@@ -19722,11 +19693,14 @@ WHERE
 			"     │           │           │               ├─ name: YK2GW\n" +
 			"     │           │           │               └─ columns: [id ftqlq]\n" +
 			"     │           │           └─ TableAlias(bs)\n" +
-			"     │           │               └─ Table\n" +
-			"     │           │                   ├─ name: THNTS\n" +
-			"     │           │                   ├─ columns: [id ixuxu]\n" +
+			"     │           │               └─ IndexedTableAccess(THNTS)\n" +
+			"     │           │                   ├─ index: [THNTS.IXUXU]\n" +
+			"     │           │                   ├─ keys: [cla.id:7!null]\n" +
 			"     │           │                   ├─ colSet: (14,16)\n" +
-			"     │           │                   └─ tableId: 3\n" +
+			"     │           │                   ├─ tableId: 3\n" +
+			"     │           │                   └─ Table\n" +
+			"     │           │                       ├─ name: THNTS\n" +
+			"     │           │                       └─ columns: [id ixuxu]\n" +
 			"     │           │  ->GXLUB:0, Subquery\n" +
 			"     │           │   ├─ cacheable: true\n" +
 			"     │           │   ├─ alias-string: select id from XOAOP where DZLIM = 'MMR'\n" +

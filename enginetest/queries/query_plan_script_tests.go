@@ -1536,30 +1536,29 @@ WHERE sub.region = 'West';`,
 					"         ├─ colSet: (14-18)\n" +
 					"         ├─ tableId: 4\n" +
 					"         └─ Project\n" +
-					"             ├─ columns: [o.id:3!null, o.region:4!null, o.product:5!null, o.amount:6!null, c.name:2!null->customer:0]\n" +
+					"             ├─ columns: [o.id:0!null, o.region:1!null, o.product:2!null, o.amount:3!null, c.name:6!null->customer:0]\n" +
 					"             └─ LookupJoin\n" +
 					"                 ├─ Eq\n" +
-					"                 │   ├─ o.region:4!null\n" +
-					"                 │   └─ c.region:1!null\n" +
-					"                 ├─ TableAlias(c)\n" +
-					"                 │   └─ Table\n" +
-					"                 │       ├─ name: customers\n" +
-					"                 │       ├─ columns: [id region name]\n" +
-					"                 │       ├─ colSet: (10-12)\n" +
-					"                 │       └─ tableId: 3\n" +
-					"                 └─ Filter\n" +
-					"                     ├─ Eq\n" +
-					"                     │   ├─ o.region:1!null\n" +
-					"                     │   └─ West (longtext)\n" +
-					"                     └─ TableAlias(o)\n" +
-					"                         └─ IndexedTableAccess(orders)\n" +
-					"                             ├─ index: [orders.id]\n" +
-					"                             ├─ keys: [c.id:0!null]\n" +
-					"                             ├─ colSet: (6-9)\n" +
-					"                             ├─ tableId: 2\n" +
-					"                             └─ Table\n" +
-					"                                 ├─ name: orders\n" +
-					"                                 └─ columns: [id region product amount]\n" +
+					"                 │   ├─ o.region:1!null\n" +
+					"                 │   └─ c.region:5!null\n" +
+					"                 ├─ TableAlias(o)\n" +
+					"                 │   └─ IndexedTableAccess(orders)\n" +
+					"                 │       ├─ index: [orders.region]\n" +
+					"                 │       ├─ static: [{[West, West]}]\n" +
+					"                 │       ├─ colSet: (6-9)\n" +
+					"                 │       ├─ tableId: 2\n" +
+					"                 │       └─ Table\n" +
+					"                 │           ├─ name: orders\n" +
+					"                 │           └─ columns: [id region product amount]\n" +
+					"                 └─ TableAlias(c)\n" +
+					"                     └─ IndexedTableAccess(customers)\n" +
+					"                         ├─ index: [customers.id]\n" +
+					"                         ├─ keys: [o.id:0!null]\n" +
+					"                         ├─ colSet: (10-12)\n" +
+					"                         ├─ tableId: 3\n" +
+					"                         └─ Table\n" +
+					"                             ├─ name: customers\n" +
+					"                             └─ columns: [id region name]\n" +
 					"",
 			},
 			{

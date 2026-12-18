@@ -24,6 +24,17 @@ import (
 
 var StatisticsQueries = []ScriptTest{
 	{
+		Name: "analyze composite binary index",
+		SetUpScript: []string{
+			"CREATE TABLE t (b varbinary(8), i int, KEY bi (b, i))",
+			"INSERT INTO t VALUES (X'02', 3), (X'01', 2), (X'01', 1), (X'01', 1)",
+		},
+		Assertions: []ScriptTestAssertion{{
+			Query:    "ANALYZE TABLE t",
+			Expected: []sql.Row{{"t", "analyze", "status", "OK"}},
+		}},
+	},
+	{
 		Name: "analyze single int column",
 		SetUpScript: []string{
 			"CREATE TABLE t (i bigint primary key)",
