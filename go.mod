@@ -45,4 +45,4 @@ require (
 
 go 1.27.3
 
-replace github.com/dolthub/vitess => ../vitess
+replace github.com/dolthub/vitess => github.com/swytchdb/vitess v0.0.0-20261223103750-4dd47764da64
