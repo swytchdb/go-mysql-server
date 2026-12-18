@@ -23,6 +23,7 @@ import (
 type CreateFunction struct {
 	ddlNode ddlNode
 
+	IfNotExists       bool
 	StoredFuncDetails sql.StoredFunctionDetails
 	BodyString        string
 }

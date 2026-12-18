@@ -816,11 +816,11 @@ func ConversionError(err error, val any, typ sql.Type, column string) error {
 	switch {
 	case sql.ErrTruncatedIncorrect.Is(err):
 		return sql.ErrInvalidValue.New(val, typ.String())
-	case types.ErrLengthBeyondLimit.Is(err):
+	case sql.ErrLengthBeyondLimit.Is(err):
 		if b, ok := val.([]byte); ok {
 			val = string(b)
 		}
-		return types.ErrLengthBeyondLimit.New(val, column)
+		return sql.ErrLengthBeyondLimit.New(val, column)
 	}
 	return err
 }
@@ -1283,7 +1283,7 @@ func evalReturnOp(ctx *sql.Context, runner sql.StatementRunner, stack *Interpret
 
 	converted, _, err := returnType.Convert(ctx, row[0])
 	if err != nil {
-		return nil, err
+		return nil, ConversionError(err, row[0], returnType, "RETURN")
 	}
 	return converted, nil
 }

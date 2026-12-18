@@ -234,6 +234,9 @@ var (
 	// ErrTriggerCannotBeDropped is returned when dropping a trigger would cause another trigger to reference a non-existent trigger.
 	ErrTriggerCannotBeDropped = errors.NewKind(`trigger "%s" cannot be dropped as it is referenced by trigger "%s"`)
 
+	// ErrDynamicSqlInStoredFunction is returned when creating a stored function that prepares or executes statements.
+	ErrDynamicSqlInStoredFunction = newMySQLKind("Dynamic SQL is not allowed in stored function or trigger", 1336, "0A000")
+
 	// ErrCommitNotAllowedInSubStatement is returned when a statement that runs as part of another statement, such as a
 	// trigger or a procedure a trigger calls, would explicitly or implicitly end the transaction.
 	ErrCommitNotAllowedInSubStatement = newMySQLKind("Explicit or implicit commit is not allowed in stored function or trigger.", 1422, mysql.SSUnknownSQLState)
@@ -1119,11 +1122,14 @@ var (
 	// ErrGeneratedColumnWithDefault is returned when a column specifies both a default and a generated value
 	ErrGeneratedColumnWithDefault = errors.NewKind("Incorrect usage of DEFAULT and generated column")
 
+	// ErrCheckConstraintDisallowedFunction is returned when a check constraint expression calls a stored function.
+	ErrCheckConstraintDisallowedFunction = newMySQLKind("An expression of a check constraint '%s' contains disallowed function: `%s`.", 3814, mysql.SSUnknownSQLState)
+
 	// ErrGeneratedColumnFunctionNotAllowed is returned when a generated column expression contains a disallowed function such as a stored function.
-	ErrGeneratedColumnFunctionNotAllowed = newMySQLKind("Expression of generated column '%s' contains a disallowed function: %s.", 3102, mysql.SSUnknownSQLState)
+	ErrGeneratedColumnFunctionNotAllowed = newMySQLKind("Expression of generated column '%s' contains a disallowed function: `%s`.", 3763, mysql.SSUnknownSQLState)
 
 	// ErrDefaultValueFunctionNotAllowed is returned when a column default expression contains a disallowed function such as a stored function.
-	ErrDefaultValueFunctionNotAllowed = newMySQLKind("Default value expression of column '%s' contains a disallowed function: %s.", 3770, mysql.SSUnknownSQLState)
+	ErrDefaultValueFunctionNotAllowed = newMySQLKind("Default value expression of column '%s' contains a disallowed function: `%s`.", 3770, mysql.SSUnknownSQLState)
 
 	// ErrJSONIndex is returned when attempting to create an index over a JSON column directly
 	ErrJSONIndex = errors.NewKind("JSON column '%s' supports indexing only via generated columns on a specified JSON path")

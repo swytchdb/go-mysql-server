@@ -1087,6 +1087,9 @@ func (b *Builder) convertConstraintDefinition(inScope *scope, cd *ast.Constraint
 		var c sql.Expression
 		if chConstraint.Expr != nil {
 			c = b.buildScalar(inScope, chConstraint.Expr)
+			if name := b.storedFunctionIn(c); name != "" {
+				b.handleErr(sql.ErrCheckConstraintDisallowedFunction.New(cd.Name, name))
+			}
 		}
 
 		return &sql.CheckConstraint{
@@ -2133,14 +2136,24 @@ func (b *Builder) convertDefaultExpression(inScope *scope, defaultExpr ast.Expr,
 }
 
 // validateNoStoredFunctionInColumnExpr rejects stored function calls inside generated column or column default
-// expressions, matching MySQL errors 3102 and 3770.
+// expressions, matching MySQL errors 3763 and 3770.
 func (b *Builder) validateNoStoredFunctionInColumnExpr(colName string, colExpr *sql.ColumnDefaultValue, isGenerated bool) {
 	if colExpr == nil || colExpr.Expr == nil {
 		return
 	}
 
+	disallowedFn := b.storedFunctionIn(colExpr.Expr)
+	if disallowedFn != "" {
+		if isGenerated {
+			b.handleErr(sql.ErrGeneratedColumnFunctionNotAllowed.New(colName, disallowedFn))
+		}
+		b.handleErr(sql.ErrDefaultValueFunctionNotAllowed.New(colName, disallowedFn))
+	}
+}
+
+func (b *Builder) storedFunctionIn(expr sql.Expression) string {
 	var disallowedFn string
-	sql.Inspect(b.ctx, colExpr.Expr, func(ctx *sql.Context, e sql.Expression) bool {
+	sql.Inspect(b.ctx, expr, func(ctx *sql.Context, e sql.Expression) bool {
 		if sfc, ok := e.(*procedures.StoredFunctionCall); ok {
 			disallowedFn = sfc.FunctionName()
 			return false
@@ -2148,12 +2161,7 @@ func (b *Builder) validateNoStoredFunctionInColumnExpr(colName string, colExpr *
 		return true
 	})
 
-	if disallowedFn != "" {
-		if isGenerated {
-			b.handleErr(sql.ErrGeneratedColumnFunctionNotAllowed.New(colName, disallowedFn))
-		}
-		b.handleErr(sql.ErrDefaultValueFunctionNotAllowed.New(colName, disallowedFn))
-	}
+	return disallowedFn
 }
 
 func (b *Builder) buildDBDDL(inScope *scope, c *ast.DBDDL) (outScope *scope) {

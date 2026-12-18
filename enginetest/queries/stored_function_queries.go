@@ -363,6 +363,16 @@ END`,
 				},
 			},
 			{
+				Query:                 `CREATE FUNCTION IF NOT EXISTS f_drop() RETURNS INT NO SQL RETURN 2`,
+				Expected:              []sql.Row{{types.NewOkResult(0)}},
+				ExpectedWarning:       1304,
+				ExpectedWarningsCount: 1,
+			},
+			{
+				Query:    `SELECT f_drop()`,
+				Expected: []sql.Row{{1}},
+			},
+			{
 				Query:    `DROP FUNCTION f_drop`,
 				Expected: []sql.Row{{types.NewOkResult(0)}},
 			},
@@ -375,8 +385,10 @@ END`,
 				ExpectedErr: sql.ErrStoredFunctionDoesNotExist,
 			},
 			{
-				Query:    `DROP FUNCTION IF EXISTS f_drop`,
-				Expected: []sql.Row{{types.NewOkResult(0)}},
+				Query:                 `DROP FUNCTION IF EXISTS f_drop`,
+				ExpectedWarning:       1305,
+				ExpectedWarningsCount: 1,
+				Expected:              []sql.Row{{types.NewOkResult(0)}},
 			},
 		},
 	},
@@ -397,11 +409,9 @@ BEGIN
 	END IF;
 	RETURN rec_fn(x - 1);
 END`,
-			`CREATE FUNCTION commit_fn() RETURNS INT NOT DETERMINISTIC
-BEGIN
-	COMMIT;
-	RETURN 1;
-END`,
+			`CREATE PROCEDURE commit_proc() BEGIN COMMIT; END`,
+			`CREATE FUNCTION commit_fn() RETURNS INT NOT DETERMINISTIC BEGIN CALL commit_proc(); RETURN 1; END`,
+			`CREATE FUNCTION bad_return() RETURNS INT DETERMINISTIC RETURN 'abc'`,
 		},
 		Assertions: []ScriptTestAssertion{
 			{
@@ -457,12 +467,32 @@ END`,
 				ExpectedErr: sql.ErrStoredFunctionRecursion,
 			},
 			{
+				Query:       `SELECT rec_fn('abc')`,
+				ExpectedErr: sql.ErrInvalidValue,
+			},
+			{
+				Query:       `SELECT bad_return()`,
+				ExpectedErr: sql.ErrInvalidValue,
+			},
+			{
+				Query:       `CREATE FUNCTION bad_commit() RETURNS INT NOT DETERMINISTIC BEGIN COMMIT; RETURN 1; END`,
+				ExpectedErr: sql.ErrCommitNotAllowedInSubStatement,
+			},
+			{
+				Query:       `CREATE FUNCTION bad_ddl() RETURNS INT DETERMINISTIC BEGIN CREATE TABLE z (a INT); RETURN 1; END`,
+				ExpectedErr: sql.ErrCommitNotAllowedInSubStatement,
+			},
+			{
+				Query:       `CREATE FUNCTION bad_prepare() RETURNS INT DETERMINISTIC BEGIN PREPARE s FROM 'SELECT 1'; RETURN 1; END`,
+				ExpectedErr: sql.ErrDynamicSqlInStoredFunction,
+			},
+			{
 				Query:       `SELECT commit_fn()`,
 				ExpectedErr: sql.ErrCommitNotAllowedInSubStatement,
 			},
 			{
 				Query:       `CREATE TABLE t_bad_chk (id INT PRIMARY KEY, x INT CHECK (dup_fn() > 0))`,
-				ExpectedErr: sql.ErrInvalidConstraintFunctionNotSupported,
+				ExpectedErr: sql.ErrCheckConstraintDisallowedFunction,
 			},
 			{
 				Query:       `CREATE TABLE t_bad_gen (id INT PRIMARY KEY, x INT, y INT GENERATED ALWAYS AS (dup_fn() + x))`,

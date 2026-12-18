@@ -91,7 +91,7 @@ END`,
 			},
 			{
 				Query:       "CALL assign_too_long();",
-				ExpectedErr: types.ErrLengthBeyondLimit,
+				ExpectedErr: sql.ErrLengthBeyondLimit,
 			},
 			{
 				Query:    "CALL dates('2024-02-28', '2024-03-01 10:30:00');",

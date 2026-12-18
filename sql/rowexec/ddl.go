@@ -872,6 +872,7 @@ func (b *BaseBuilder) buildDropFunction(ctx *sql.Context, n *plan.DropFunction, 
 
 	err := funcDb.DropStoredFunction(ctx, n.FunctionName)
 	if n.IfExists && sql.ErrStoredFunctionDoesNotExist.Is(err) {
+		ctx.Session.Warn(&sql.Warning{Level: "Note", Code: 1305, Message: err.Error()})
 		return rowIterWithOkResultWithZeroRowsAffected(), nil
 	} else if err != nil {
 		return nil, err
@@ -1509,8 +1510,9 @@ func (b *BaseBuilder) buildCreateProcedure(ctx *sql.Context, n *plan.CreateProce
 
 func (b *BaseBuilder) buildCreateFunction(ctx *sql.Context, n *plan.CreateFunction, row sql.Row) (sql.RowIter, error) {
 	return &createFunctionIter{
-		sfd: n.StoredFuncDetails,
-		db:  n.Database(),
+		ifNotExists: n.IfNotExists,
+		sfd:         n.StoredFuncDetails,
+		db:          n.Database(),
 	}, nil
 }
 

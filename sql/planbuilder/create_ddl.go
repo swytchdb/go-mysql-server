@@ -25,6 +25,7 @@ import (
 	"github.com/dolthub/go-mysql-server/sql"
 	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/dolthub/go-mysql-server/sql/plan"
+	"github.com/dolthub/go-mysql-server/sql/procedures"
 	"github.com/dolthub/go-mysql-server/sql/types"
 )
 
@@ -304,7 +305,9 @@ func (b *Builder) buildCreateFunction(inScope *scope, subQuery string, fullQuery
 	bodyStr := strings.TrimSpace(fullQuery[c.SubStatementPositionStart:c.SubStatementPositionEnd])
 
 	outScope = inScope.push()
-	outScope.node = plan.NewCreateFunction(db, sfd, bodyStr)
+	node := plan.NewCreateFunction(db, sfd, bodyStr)
+	node.IfNotExists = c.IfNotExists
+	outScope.node = node
 	return outScope
 }
 
@@ -322,6 +325,16 @@ func (b *Builder) validateBlock(inScope *scope, stmts ast.Statements) {
 }
 
 func (b *Builder) validateStatement(inScope *scope, stmt ast.Statement) {
+	if b.qFlags.IsSet(sql.QFlagCreateFunction) {
+		if err := procedures.SubStatementError(b.ctx, nil, stmt); err != nil {
+			b.handleErr(err)
+		}
+		switch stmt.(type) {
+		case *ast.Prepare, *ast.Execute, *ast.Deallocate:
+			b.handleErr(sql.ErrDynamicSqlInStoredFunction.New())
+		}
+	}
+
 	// TODO: a ton of this code is repeated from their build counterparts, consider refactoring into helper methods
 	switch s := stmt.(type) {
 	case *ast.DDL:

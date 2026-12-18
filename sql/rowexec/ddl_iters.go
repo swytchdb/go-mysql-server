@@ -1940,9 +1940,10 @@ func (c *createProcedureIter) Close(ctx *sql.Context) error {
 
 // createFunctionIter is the row iterator for *CreateFunction.
 type createFunctionIter struct {
-	db   sql.Database
-	sfd  sql.StoredFunctionDetails
-	once sync.Once
+	ifNotExists bool
+	db          sql.Database
+	sfd         sql.StoredFunctionDetails
+	once        sync.Once
 }
 
 // Next implements the sql.RowIter interface.
@@ -1961,7 +1962,9 @@ func (c *createFunctionIter) Next(ctx *sql.Context) (sql.Row, error) {
 	}
 
 	err := fdb.SaveStoredFunction(ctx, c.sfd)
-	if err != nil {
+	if c.ifNotExists && sql.ErrStoredFunctionAlreadyExists.Is(err) {
+		ctx.Session.Warn(&sql.Warning{Level: "Note", Code: 1304, Message: err.Error()})
+	} else if err != nil {
 		return nil, err
 	}
 
