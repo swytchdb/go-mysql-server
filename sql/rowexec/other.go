@@ -119,6 +119,10 @@ func (b *BaseBuilder) buildBlock(ctx *sql.Context, n *plan.Block, row sql.Row) (
 
 	selectSeen := false
 	for _, s := range n.Children() {
+		// In the body of a trigger, a statement runs on the new row as the statements before it have set its fields
+		if tr := currentTriggerRow(ctx); tr != nil && len(tr.row) == len(row) {
+			row = tr.row
+		}
 		// TODO: this should happen at iteration time, but this call is where the actual iteration happens
 		err := startTransaction(ctx)
 		if err != nil {
@@ -250,6 +254,10 @@ func (b *BaseBuilder) buildNothing(ctx *sql.Context, n plan.Nothing, row sql.Row
 	return sql.RowsToRowIter(), nil
 }
 
+func (b *BaseBuilder) buildTriggerTableInUse(ctx *sql.Context, n *plan.TriggerTableInUse, row sql.Row) (sql.RowIter, error) {
+	return nil, sql.ErrTriggerTableInUse.New(n.Table)
+}
+
 func (b *BaseBuilder) buildTableCopier(ctx *sql.Context, n *plan.TableCopier, row sql.Row) (sql.RowIter, error) {
 	switch destination := n.Destination.(type) {
 	case *plan.ResolvedTable:
@@ -269,8 +277,14 @@ func (b *BaseBuilder) buildPrependNode(ctx *sql.Context, n *plan.PrependNode, ro
 		return nil, err
 	}
 
+	// The row prepended is that of the trigger that the node is in the body of. A statement of the body runs on that row
+	// as the statements before it have set the fields of the new row.
+	prepended := n.Row
+	if tr := currentTriggerRow(ctx); tr != nil && len(tr.row) == len(prepended) {
+		prepended = tr.row
+	}
 	return &prependRowIter{
-		row:       n.Row,
+		row:       prepended,
 		childIter: childIter,
 	}, nil
 }

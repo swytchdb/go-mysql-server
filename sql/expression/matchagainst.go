@@ -52,6 +52,9 @@ type MatchAgainst struct {
 	expectedRowLen     int
 	tableColOffset     int
 	parentRowCount     uint64
+	searchQuery        *fulltext.SearchQuery
+	searchColPositions []int
+	searchCollation    sql.CollationID
 	tableColOffsetOnce sync.Once
 	once               sync.Once
 	SearchModifier     fulltext.SearchModifier
@@ -126,6 +129,9 @@ func (expr *MatchAgainst) Eval(ctx *sql.Context, row sql.Row) (interface{}, erro
 	}
 	switch expr.SearchModifier {
 	case fulltext.SearchModifier_NaturalLanguage:
+		if !expr.UsesIndexLookup(ctx) {
+			return expr.searchRow(ctx, row)
+		}
 		return expr.inNaturalLanguageMode(ctx, row)
 	case fulltext.SearchModifier_NaturalLangaugeQueryExpansion:
 		return expr.inNaturalLanguageModeWithQueryExpansion(ctx, row)
@@ -439,7 +445,11 @@ func (expr *MatchAgainst) inNaturalLanguageMode(ctx *sql.Context, row sql.Row) (
 		uniqueWords := float64(rowCountRow[2].(uint64))
 		base := math.Log(docCount) + 1
 		normFactor := uniqueWords / (1 + 0.115*uniqueWords)
-		globalMult := math.Log(float64(expr.parentRowCount)/globalCount) + 1
+		// The row count of the parent table may be an estimate, which may be lower than the number of rows that have
+		// the word, or zero. The table has at least the rows that have the word, so a word that matches never has a
+		// relevancy that is zero, negative or infinite.
+		rowCount := math.Max(float64(expr.parentRowCount), globalCount)
+		globalMult := math.Log(rowCount/globalCount) + 1
 		accumulatedRelevancy += float32(base * normFactor * globalMult)
 	}
 	if err != nil {
@@ -458,9 +468,106 @@ func (expr *MatchAgainst) inNaturalLanguageModeWithQueryExpansion(ctx *sql.Conte
 	return 0, fmt.Errorf("'IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION' has not yet been implemented")
 }
 
-// inBooleanMode calculates the result using "IN BOOLEAN MODE".
+// inBooleanMode calculates the result using "IN BOOLEAN MODE". See searchRow.
 func (expr *MatchAgainst) inBooleanMode(ctx *sql.Context, row sql.Row) (float32, error) {
-	return 0, fmt.Errorf("'IN BOOLEAN MODE' has not yet been implemented")
+	return expr.searchRow(ctx, row)
+}
+
+// UsesIndexLookup returns whether the rows that this expression matches are those that the lookup of its Full-Text
+// index finds, which are the rows that have one of the words of the search. That is so for a natural language search
+// for words. A search with quoted text, and a boolean search, may match other rows, so they are evaluated on every row
+// of the table.
+func (expr *MatchAgainst) UsesIndexLookup(ctx *sql.Context) bool {
+	if expr.SearchModifier != fulltext.SearchModifier_NaturalLanguage {
+		return false
+	}
+	search, _, err := expr.searchString(ctx)
+	return err == nil && fulltext.IsNaturalLanguageWords(search)
+}
+
+// searchString returns the search string of this expression, and whether it has one: NULL is no search string.
+func (expr *MatchAgainst) searchString(ctx *sql.Context) (string, bool, error) {
+	words, err := expr.Expr.Eval(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	words, err = sql.UnwrapAny(ctx, words)
+	if err != nil {
+		return "", false, err
+	}
+	switch words := words.(type) {
+	case string:
+		return words, true, nil
+	case []byte:
+		return string(words), true, nil
+	case nil:
+		return "", false, nil
+	default:
+		return "", false, fmt.Errorf("expected WORD to be a string, but had type `%T`", words)
+	}
+}
+
+// searchRow calculates the result of a search from the values that the row has in the columns of the index, reading
+// none of the index's tables. The returned float value is the rank of the row, which is greater than zero when the
+// row matches the search. As in inNaturalLanguageMode, it is assumed that incoming rows exactly match the schema of the
+// parent table.
+func (expr *MatchAgainst) searchRow(ctx *sql.Context, row sql.Row) (float32, error) {
+	var err error
+	expr.once.Do(func() {
+		search, _, nErr := expr.searchString(ctx)
+		if nErr != nil {
+			err = nErr
+			return
+		}
+		expr.evaluatedString = search
+		expr.searchCollation = fulltext.GetCollationFromSchema(ctx, expr.DocCountTable.Schema(ctx))
+		if expr.SearchModifier == fulltext.SearchModifier_Boolean {
+			expr.searchQuery, nErr = fulltext.ParseBooleanQuery(ctx, expr.searchCollation, search)
+		} else {
+			expr.searchQuery, nErr = fulltext.ParseNaturalLanguageQuery(ctx, expr.searchCollation, search)
+		}
+		if nErr != nil {
+			err = nErr
+			return
+		}
+		parentSch := expr.ParentTable.Schema(ctx)
+		for _, col := range expr.ColumnsAsGetFields() {
+			pos := parentSch.IndexOfColName(col.Name())
+			if pos < 0 {
+				err = sql.ErrColumnNotFound.New(col.Name())
+				return
+			}
+			expr.searchColPositions = append(expr.searchColPositions, pos)
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	if expr.searchQuery == nil {
+		// Parsing the search failed on an earlier row
+		return 0, fmt.Errorf("the search of MATCH ... AGAINST could not be parsed")
+	}
+
+	colVals := make([]interface{}, len(expr.searchColPositions))
+	for i, pos := range expr.searchColPositions {
+		if pos >= len(row) {
+			return 0, fmt.Errorf("MATCH ... AGAINST expected a row of the table `%s`", expr.ParentTable.Name())
+		}
+		colVals[i] = row[pos]
+	}
+	doc, err := fulltext.NewSearchDocument(ctx, expr.searchCollation, colVals...)
+	if err != nil {
+		return 0, err
+	}
+	relevancy, err := expr.searchQuery.Relevancy(doc)
+	if err != nil {
+		return 0, err
+	}
+	// Due to how we handle floating to bool conversion, we need to add 0.5 if the result is positive
+	if relevancy > 0 {
+		relevancy += 0.5
+	}
+	return relevancy, nil
 }
 
 // withQueryExpansion calculates the result using "WITH QUERY EXPANSION".

@@ -22,6 +22,301 @@ import (
 
 var FulltextTests = []ScriptTest{
 	{
+		Name: "MATCH ... AGAINST ... IN BOOLEAN MODE",
+		SetUpScript: []string{
+			"CREATE TABLE themes (extra INT, url CHAR(11) PRIMARY KEY, title VARCHAR(101) NOT NULL, description VARCHAR(1100), installs INT NOT NULL DEFAULT 0, FULLTEXT KEY title (title, description)) COLLATE=utf8mb4_0900_ai_ci;",
+			"CREATE TABLE owners (name VARCHAR(20) PRIMARY KEY, theme CHAR(11));",
+			"INSERT INTO themes (url, title, description) VALUES ('t1', 'Dark blue theme', 'a very dark theme for night owls'), ('t2', 'Light theme', 'bright and airy'), ('t3', 'Darkness falls', 'blue sky at night'), ('t4', 'Untitled', NULL);",
+			"INSERT INTO owners VALUES ('alice', 't1'), ('bob', 't2'), ('carol', 't3');",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('theme' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}, {"t2"}},
+			},
+			{
+				// A required word and an excluded one
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('+theme -blue' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t2"}},
+			},
+			{
+				// Words are compared as the collation of the columns compares them
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('+THEME +Night' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}},
+			},
+			{
+				// Without a required word, any of the words matches
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('airy owls' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}, {"t2"}},
+			},
+			{
+				// A whole word doesn't match a longer one, a prefix does
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('dark' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('dark*' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}, {"t3"}},
+			},
+			{
+				// A phrase is its words in order
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('\"blue theme\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t1"}},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('\"theme blue\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('+(light darkness) -airy' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"t3"}},
+			},
+			{
+				// Excluded words match nothing by themselves, and neither does an empty search
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('-dark' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				// The rank orders the matches: more occurrences rank higher, and < and ~ lower the rank of their word
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('dark* night' IN BOOLEAN MODE) ORDER BY MATCH(title, description) AGAINST ('dark* night' IN BOOLEAN MODE) DESC;",
+				Expected: []sql.Row{{"t1"}, {"t3"}},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('theme ~airy' IN BOOLEAN MODE) ORDER BY MATCH(title, description) AGAINST ('theme ~airy' IN BOOLEAN MODE) DESC;",
+				Expected: []sql.Row{{"t1"}, {"t2"}},
+			},
+			{
+				Query:    "SELECT url, MATCH(title, description) AGAINST ('+falls' IN BOOLEAN MODE) > 0 FROM themes ORDER BY 1;",
+				Expected: []sql.Row{{"t1", false}, {"t2", false}, {"t3", true}, {"t4", false}},
+			},
+			{
+				// Combined with other conditions, and with the table joined to another
+				Query:    "SELECT COUNT(*) FROM themes WHERE installs = 0 AND MATCH(title, description) AGAINST ('theme' IN BOOLEAN MODE);",
+				Expected: []sql.Row{{2}},
+			},
+			{
+				Query:    "SELECT o.name FROM owners o JOIN themes t ON t.url = o.theme WHERE MATCH(t.title, t.description) AGAINST ('+night -owls' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{"carol"}},
+			},
+			{
+				// Rows written after the index was created are searched too
+				Query:    "UPDATE themes SET description = 'a theme of sorts' WHERE url = 't4';",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 1, Info: plan.UpdateInfo{Matched: 1, Updated: 1}}}},
+			},
+			{
+				Query:    "SELECT url FROM themes WHERE MATCH(title, description) AGAINST ('+theme +sorts' IN BOOLEAN MODE);",
+				Expected: []sql.Row{{"t4"}},
+			},
+		},
+	},
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "MATCH ... AGAINST follows the words, phrases and syntax of InnoDB",
+		SetUpScript: []string{
+			"CREATE TABLE d (id INT PRIMARY KEY, a VARCHAR(200), b VARCHAR(200), FULLTEXT KEY ft (a, b)) COLLATE=utf8mb4_0900_ai_ci;",
+			"INSERT INTO d VALUES (1, 'it''s fine don''t stop', 'alpha beta gamma delta epsilon zeta'), (2, 'fox''s den', 'one two three four five six seven eight nine ten'), (3, 'rock ''n'' roll o''brien', 'alpha x beta'), (4, 'alpha', 'beta'), (5, 'is it on', 'go up we do'), (6, 'gamma alpha', 'epsilon and delta with zeta'), (7, 'year 2024 v12 a1b', 'pi 3.14 12345 où été'), (8, 'beta', 'alpha');",
+			"CREATE TABLE e (id INT PRIMARY KEY, a VARCHAR(200), FULLTEXT KEY ft (a)) COLLATE=utf8mb4_bin;",
+			"INSERT INTO e VALUES (1, 'The Quick brown'), (2, 'the quick BROWN'), (3, 'About THE fox');",
+		},
+		Assertions: []ScriptTestAssertion{
+			// An apostrophe ends a word
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('don' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('brien') ORDER BY 1;",
+				Expected: []sql.Row{{3}},
+			},
+			// A stopword, or a word of fewer than three characters, is a word that no row has
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('with') ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+the +alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('-the +alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('wit*' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('où' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+(the alpha)' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+(the) +alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			// A phrase is within one column, and keeps the words that aren't indexed except at its ends
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha x beta\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{3}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"with zeta\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"delta with zeta\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"delta zeta\"' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+\"the\" +alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+\"\" alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('-\"alpha beta\" alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{3}, {4}, {6}, {8}},
+			},
+			// The words of a proximity search are within that many words, in any order, across the columns
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"@1' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"@2' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {4}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha the beta\"@3' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha zeta\"@5' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"zeta alpha\"@6' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"@0' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}},
+			},
+			// The operator of a term with several words applies to each, except that it can't exclude them
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+alpha:zeta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+x:alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('-alpha:zeta gamma' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('alpha-beta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+alpha%zeta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			// A term that ~ is before matches no row, it lowers the rank of the rows that other terms match
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('~alpha' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('~alpha zeta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			// A quote that isn't closed, and an asterisk before a word, mean nothing
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha\" \"zeta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('*zeta' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			// In natural language mode a row that has several words of the search is one row, the operators of boolean
+			// mode are not operators, and quoted text is a phrase
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('gamma zeta') ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('+zeta -alpha') ORDER BY 1;",
+				Expected: []sql.Row{{1}, {3}, {4}, {6}, {8}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('alp*') ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"') ORDER BY 1;",
+				Expected: []sql.Row{{1}},
+			},
+			{
+				Query:    "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\" zeta') ORDER BY 1;",
+				Expected: []sql.Row{{1}, {6}},
+			},
+			// An operator needs a term, and a term takes one operator
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('++alpha' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected '+'",
+			},
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('alpha +' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected $end",
+			},
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('alpha**' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected $end, expecting FTS_TERM or FTS_NUMB or '*'",
+			},
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('(alpha))' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected ')', expecting $end",
+			},
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('user@example.com' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected '@', expecting $end",
+			},
+			{
+				Query:          "SELECT id FROM d WHERE MATCH(a, b) AGAINST ('\"alpha beta\"@x' IN BOOLEAN MODE);",
+				ExpectedErrStr: "syntax error, unexpected FTS_TERM, expecting FTS_NUMB",
+			},
+			{
+				// A stopword is one whatever the collation is, though other words are compared by it
+				Query:    "SELECT id FROM e WHERE MATCH(a) AGAINST ('The' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "SELECT id FROM e WHERE MATCH(a) AGAINST ('Quick' IN BOOLEAN MODE) ORDER BY 1;",
+				Expected: []sql.Row{{1}},
+			},
+		},
+	},
+	{
 		// Like MySQL, the tables that back a FULLTEXT index aren't listed as tables of the database.
 		Name: "FULLTEXT index tables aren't listed",
 		SetUpScript: []string{

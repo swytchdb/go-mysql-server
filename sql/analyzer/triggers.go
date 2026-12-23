@@ -182,14 +182,13 @@ func applyTriggers(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope,
 				db = n.Database().Name()
 			}
 		case *plan.Update:
-			if n.IsJoin {
-				if uj, ok := n.Child.(*plan.UpdateJoin); ok {
-					updateTargets := uj.UpdateTargets
-					for _, updateTarget := range updateTargets {
-						affectedTables = append(affectedTables, getTableName(ctx, updateTarget))
-					}
+			// An update that reads other tables is an UpdateJoin, whether it was written as a join or became one, as an
+			// update with a subquery in its WHERE clause does. Its targets are the tables whose triggers fire.
+			if uj, ok := n.Child.(*plan.UpdateJoin); ok {
+				for _, updateTarget := range uj.UpdateTargets {
+					affectedTables = append(affectedTables, getTableName(ctx, updateTarget))
 				}
-			} else {
+			} else if !n.IsJoin {
 				affectedTables = append(affectedTables, getTableName(ctx, n))
 			}
 			triggerEvent = plan.UpdateTrigger
@@ -333,7 +332,7 @@ func applyTriggers(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scope,
 	same := transform.SameTree
 	allSame := transform.SameTree
 	for _, trigger := range triggers {
-		err = validateNoCircularUpdates(ctx, trigger, originalNode, scope)
+		trigger.Body, err = deferCircularUpdates(ctx, trigger, originalNode, scope)
 		if err != nil {
 			return nil, transform.SameTree, err
 		}
@@ -685,27 +684,58 @@ func getTriggerLogic(ctx *sql.Context, a *Analyzer, n sql.Node, scope *plan.Scop
 	return triggerLogic, err
 }
 
-// validateNoCircularUpdates returns an error if the trigger logic attempts to update the table that invoked it (or any
-// table being updated in an outer scope of this analysis)
-func validateNoCircularUpdates(ctx *sql.Context, trigger *plan.CreateTrigger, n sql.Node, scope *plan.Scope) error {
-	var circularRef error
-	transform.InspectWithOpaque(ctx, trigger.Body, func(ctx *sql.Context, node sql.Node) bool {
-		switch node := node.(type) {
+// deferCircularUpdates returns the trigger's body with every statement that writes to the table that invoked the
+// trigger (or to any table being written in an outer scope of this analysis) replaced by a node that fails when it
+// runs. As in MySQL, such a write is an error only if execution reaches it: a trigger may hold one in a branch that
+// the invoking statement never takes. The replacement also ends the expansion of triggers that fire each other in a
+// cycle, since the node that takes the statement's place fires none.
+func deferCircularUpdates(ctx *sql.Context, trigger *plan.CreateTrigger, n sql.Node, scope *plan.Scope) (sql.Node, error) {
+	// A statement uses the tables it reads as well as the one it writes
+	inUse := make(map[string]struct{})
+	for _, n := range append([]sql.Node{n}, scope.MemoNodes()...) {
+		addTableNames(ctx, n, inUse)
+	}
+	body, _, err := transform.NodeWithOpaque(ctx, trigger.Body, func(ctx *sql.Context, node sql.Node) (sql.Node, transform.TreeIdentity, error) {
+		switch node.(type) {
 		case *plan.Update, *plan.InsertInto, *plan.DeleteFrom:
-			for _, n := range append([]sql.Node{n}, scope.MemoNodes()...) {
-				invokingTableName := getTableName(ctx, n)
-				updatedTable := getTableName(ctx, node)
-				// TODO: need to compare DB as well
-				if updatedTable == invokingTableName {
-					circularRef = sql.ErrTriggerTableInUse.New(updatedTable)
-					return false
-				}
+			updatedTable := getTableName(ctx, node)
+			// TODO: need to compare DB as well
+			if _, ok := inUse[updatedTable]; ok {
+				return plan.NewTriggerTableInUse(updatedTable), transform.NewTree, nil
+			}
+		}
+		return node, transform.SameTree, nil
+	})
+	return body, err
+}
+
+// addTableNames adds to |names| the name of every table that the node reads or writes, including the tables of the
+// subqueries in its expressions.
+func addTableNames(ctx *sql.Context, node sql.Node, names map[string]struct{}) {
+	transform.InspectWithOpaque(ctx, node, func(ctx *sql.Context, node sql.Node) bool {
+		switch node := node.(type) {
+		case *plan.ResolvedTable:
+			names[node.Name()] = struct{}{}
+		case *plan.UnresolvedTable:
+			names[node.Name()] = struct{}{}
+		case *plan.IndexedTableAccess:
+			names[node.Name()] = struct{}{}
+		case *plan.InsertInto:
+			// The source of an insert isn't one of its children
+			addTableNames(ctx, node.Source, names)
+		}
+		if exprNode, ok := node.(sql.Expressioner); ok {
+			for _, expr := range exprNode.Expressions() {
+				sql.Inspect(ctx, expr, func(ctx *sql.Context, expr sql.Expression) bool {
+					if subquery, ok := expr.(*plan.Subquery); ok {
+						addTableNames(ctx, subquery.Query, names)
+					}
+					return true
+				})
 			}
 		}
 		return true
 	})
-
-	return circularRef
 }
 
 func orderTriggersAndReverseAfter(triggers []*plan.CreateTrigger) []*plan.CreateTrigger {

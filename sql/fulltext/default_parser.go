@@ -18,17 +18,9 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dolthub/go-mysql-server/sql"
-)
-
-// parserState represents the state of the parser as it iterates over runes.
-type parserState byte
-
-const (
-	parserState_Whitespace parserState = iota
-	parserState_Word
-	parserState_Apostrophe
 )
 
 // DefaultParser is the default text parser that is used when parsing Full-Text documents. Its intention is the match the
@@ -53,7 +45,6 @@ type parserWord struct {
 
 // NewDefaultParser creates a new DefaultParser.
 func NewDefaultParser(ctx *sql.Context, collation sql.CollationID, colVals ...interface{}) (parser DefaultParser, err error) {
-	//TODO: implement exact matching using double quotes
 	sb := strings.Builder{}
 	for i, colVal := range colVals {
 		colVal, err = sql.UnwrapAny(ctx, colVal)
@@ -81,56 +72,8 @@ func NewDefaultParser(ctx *sql.Context, collation sql.CollationID, colVals ...in
 
 	// We preprocess the document so that it's easier to calculate counts
 	var words []parserWord
-	var buildingWord []rune
-	state := parserState_Whitespace
-	position := uint64(0)
-	for i, r := range document {
-		isCharacter := ((unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsDigit(r)) && !unicode.IsPunct(r)) || r == '_'
-		isApostrophe := r == '\''
-
-		switch state {
-		case parserState_Whitespace:
-			if isCharacter {
-				buildingWord = append(buildingWord, r)
-				state = parserState_Word
-			} else {
-				position++
-			}
-		case parserState_Word:
-			if !isCharacter {
-				if isApostrophe {
-					buildingWord = append(buildingWord, r)
-					state = parserState_Apostrophe
-				} else {
-					word := newParserWord(string(buildingWord), position)
-					if len(word.Word) >= 3 {
-						words = append(words, word)
-					}
-					buildingWord = buildingWord[:0]
-					position = uint64(i)
-					state = parserState_Whitespace
-				}
-			} else {
-				buildingWord = append(buildingWord, r)
-			}
-		case parserState_Apostrophe:
-			if !isCharacter {
-				word := newParserWord(string(buildingWord), position)
-				if len(word.Word) >= 3 {
-					words = append(words, word)
-				}
-				buildingWord = buildingWord[:0]
-				position = uint64(i)
-				state = parserState_Whitespace
-			} else {
-				buildingWord = append(buildingWord, r)
-				state = parserState_Word
-			}
-		}
-	}
-	{ // Grab the last word if there is one
-		word := newParserWord(string(buildingWord), position)
-		if len(word.Word) >= 3 {
+	for _, word := range rawWords(document) {
+		if IsIndexedWord(word.Word) {
 			words = append(words, word)
 		}
 	}
@@ -205,13 +148,57 @@ func (dp *DefaultParser) Reset() {
 	dp.uniqueIdx = 0
 }
 
-// newParserWord creates a new parserWord from the given string. This also takes care of trimming.
-func newParserWord(word string, position uint64) parserWord {
-	originalWord := word
-	word = strings.TrimLeft(word, "'")
-	position += uint64(len(originalWord) - len(word))
-	return parserWord{
-		Word:     strings.TrimRight(word, "'"),
-		Position: position,
+// Words shorter than minWordLength or longer than maxWordLength characters aren't indexed, as with MySQL's default
+// innodb_ft_min_token_size and innodb_ft_max_token_size.
+const minWordLength = 3
+
+// stopwords are the words that are never indexed: MySQL's default list for InnoDB, which is the content of
+// INFORMATION_SCHEMA.INNODB_FT_DEFAULT_STOPWORD. A word is compared to them without regard to case, whatever the
+// collation of the indexed columns is.
+var stopwords = func() map[string]struct{} {
+	list := []string{"a", "about", "an", "are", "as", "at", "be", "by", "com", "de", "en", "for", "from", "how", "i",
+		"in", "is", "it", "la", "of", "on", "or", "that", "the", "this", "to", "was", "what", "when", "where", "who",
+		"will", "with", "und", "the", "www"}
+	set := make(map[string]struct{}, len(list))
+	for _, word := range list {
+		set[word] = struct{}{}
 	}
+	return set
+}()
+
+// isWordCharacter returns whether the rune is part of a word. Every other rune, an apostrophe included, ends one.
+func isWordCharacter(r rune) bool {
+	return ((unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsDigit(r)) && !unicode.IsPunct(r)) || r == '_'
+}
+
+// rawWords returns every word of the text with the byte position it starts at, including the words that aren't
+// indexed. The order of the words of a text, which a phrase or proximity search depends on, counts all of them.
+func rawWords(text string) []parserWord {
+	var words []parserWord
+	start := -1
+	for i, r := range text {
+		if isWordCharacter(r) {
+			if start < 0 {
+				start = i
+			}
+		} else if start >= 0 {
+			words = append(words, parserWord{Word: text[start:i], Position: uint64(start)})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		words = append(words, parserWord{Word: text[start:], Position: uint64(start)})
+	}
+	return words
+}
+
+// IsIndexedWord returns whether a word of a document is indexed, and so whether a search can match it: a word is not
+// when it is too short, too long, or a stopword.
+func IsIndexedWord(word string) bool {
+	length := utf8.RuneCountInString(word)
+	if length < minWordLength || length > maxWordLength {
+		return false
+	}
+	_, isStopword := stopwords[strings.ToLower(word)]
+	return !isStopword
 }

@@ -316,8 +316,13 @@ func (b *BaseBuilder) buildLoop(ctx *sql.Context, n *plan.Loop, row sql.Row) (sq
 			return nil, fmt.Errorf("infinite LOOP detected")
 		}
 
-		// If the condition is false, then we stop evaluation
-		condition, err := n.Condition.Eval(ctx, nil)
+		// If the condition is false, then we stop evaluation. In the body of a trigger the condition may read the row
+		// that fired the trigger, with the fields of the new row as the loop has set them so far.
+		conditionRow := row
+		if tr := currentTriggerRow(ctx); tr != nil && len(tr.row) == len(row) {
+			conditionRow = tr.row
+		}
+		condition, err := n.Condition.Eval(ctx, conditionRow)
 		if err != nil {
 			return nil, err
 		}
@@ -338,7 +343,7 @@ func (b *BaseBuilder) buildLoop(ctx *sql.Context, n *plan.Loop, row sql.Row) (sq
 
 		if loopBodyIter == nil {
 			var err error
-			loopBodyIter, err = b.loopAcquireRowIter(ctx, nil, strings.ToLower(n.Label), n.Block, false)
+			loopBodyIter, err = b.loopAcquireRowIter(ctx, conditionRow, strings.ToLower(n.Label), n.Block, false)
 			if err == io.EOF {
 				break
 			} else if err != nil {

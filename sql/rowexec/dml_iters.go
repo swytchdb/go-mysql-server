@@ -15,13 +15,13 @@
 package rowexec
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"sync"
 
 	"github.com/dolthub/go-mysql-server/sql"
-	"github.com/dolthub/go-mysql-server/sql/expression"
 	"github.com/dolthub/go-mysql-server/sql/plan"
 	"github.com/dolthub/go-mysql-server/sql/transform"
 	"github.com/dolthub/go-mysql-server/sql/types"
@@ -138,7 +138,7 @@ func (i *triggerBlockIter) Next(ctx *sql.Context) (sql.Row, error) {
 		subIter = withSafepointPeriodicallyIter(subIter)
 
 		for {
-			newRow, err := subIter.Next(ctx)
+			_, err := subIter.Next(ctx)
 			if err == io.EOF {
 				err := subIter.Close(ctx)
 				if err != nil {
@@ -149,13 +149,11 @@ func (i *triggerBlockIter) Next(ctx *sql.Context) (sql.Row, error) {
 				_ = subIter.Close(ctx)
 				return nil, err
 			}
-
-			// We only return the result of a trigger block statement in certain cases, specifically when we are setting the
-			// value of new.field, so that the wrapping iterator can use it for the insert / update. Otherwise, this iterator
-			// always returns its input row.
-			if shouldUseTriggerStatementForReturnRow(ctx, s) {
-				row = newRow[len(newRow)/2:]
-			}
+		}
+		// A statement that sets the value of new.field, wherever in the statement it does so, changes the row that the
+		// statements after it run on, and that the wrapping iterator uses for the insert / update.
+		if tr := currentTriggerRow(ctx); tr != nil {
+			row = tr.row
 		}
 	}
 	sql.SessionCommandSafepoint(ctx.Session)
@@ -163,32 +161,24 @@ func (i *triggerBlockIter) Next(ctx *sql.Context) (sql.Row, error) {
 	return row, nil
 }
 
-// shouldUseTriggerStatementForReturnRow returns whether the statement has Set node that contains GetField expression,
-// which means whether there is column value update. The Set node can be inside other nodes, so need to inspect all nodes
-// of the given node.
-func shouldUseTriggerStatementForReturnRow(ctx *sql.Context, stmt sql.Node) bool {
-	hasSetField := false
-	transform.InspectWithOpaque(ctx, stmt, func(ctx *sql.Context, n sql.Node) bool {
-		switch logic := n.(type) {
-		case *plan.Set:
-			for _, expr := range logic.Exprs {
-				sql.Inspect(ctx, expr.(*expression.SetField).LeftChild, func(ctx *sql.Context, e sql.Expression) bool {
-					if _, ok := e.(*expression.GetField); ok {
-						hasSetField = true
-						return false
-					}
-					return true
-				})
-			}
-		}
-		return true
-	})
-	return hasSetField
-}
-
 // Close implements the sql.RowIter interface.
 func (i *triggerBlockIter) Close(*sql.Context) error {
 	return nil
+}
+
+// triggerRow is the row that the body of a trigger runs on: the row of the statement that fired the trigger, with the
+// fields of the new row as the statements of the body that ran so far have set them. Each run of a trigger body has
+// its own, found through the context that the body runs with.
+type triggerRow struct {
+	row sql.Row
+}
+
+type triggerRowKey struct{}
+
+// currentTriggerRow returns the row of the trigger body that |ctx| runs, or nil when it doesn't run one.
+func currentTriggerRow(ctx *sql.Context) *triggerRow {
+	tr, _ := ctx.Context.Value(triggerRowKey{}).(*triggerRow)
+	return tr
 }
 
 type triggerIter struct {
@@ -283,6 +273,8 @@ func (t *triggerIter) Next(ctx *sql.Context) (row sql.Row, returnErr error) {
 	ctx, cancelFunc := ctx.NewSubContext()
 	defer cancelFunc()
 	ctx = ctx.WithSubStatement()
+	triggerRow := &triggerRow{row: childRow}
+	ctx = ctx.WithContext(context.WithValue(ctx.Context, triggerRowKey{}, triggerRow))
 
 	// Trigger body statements commit with the enclosing statement.
 	ignoreAutoCommit := ctx.GetIgnoreAutoCommit()
@@ -302,29 +294,22 @@ func (t *triggerIter) Next(ctx *sql.Context) (row sql.Row, returnErr error) {
 		}
 	}()
 
-	var logicRow sql.Row
 	for {
-		row, err := logicIter.Next(ctx)
+		_, err := logicIter.Next(ctx)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		logicRow = row
 	}
 
 	if returnRow, err, ok := t.getReturningRow(ctx, childRow); ok {
 		return returnRow, err
 	}
 
-	// For some logic statements, we want to return the result of the logic operation as our row, e.g. a Set that alters
-	// the fields of the new row
-	if ok, returnRow := shouldUseLogicResult(ctx, logic, logicRow); ok {
-		return t.computeGeneratedColumns(ctx, returnRow)
-	}
-
-	return t.computeGeneratedColumns(ctx, childRow)
+	// Recompute generated columns from NEW after the trigger body has applied its assignments.
+	return t.computeGeneratedColumns(ctx, triggerRow.row)
 }
 
 // computeGeneratedColumns computes the generated columns of |row| again from its other columns, after the BEFORE
@@ -369,45 +354,6 @@ func (t *triggerIter) getReturningRow(ctx *sql.Context, row sql.Row) (sql.Row, e
 		}
 	}
 	return nil, nil, false
-}
-
-func shouldUseLogicResult(ctx *sql.Context, logic sql.Node, row sql.Row) (bool, sql.Row) {
-	switch logic := logic.(type) {
-	// TODO: are there other statement types that we should use here?
-	case *plan.Set:
-		hasSetField := false
-		for _, expr := range logic.Exprs {
-			sql.Inspect(ctx, expr.(*expression.SetField).LeftChild, func(ctx *sql.Context, e sql.Expression) bool {
-				if _, ok := e.(*expression.GetField); ok {
-					hasSetField = true
-					return false
-				}
-				return true
-			})
-		}
-		return hasSetField, row[len(row)/2:]
-	case *plan.TriggerBeginEndBlock:
-		hasSetField := false
-		transform.InspectWithOpaque(ctx, logic, func(ctx *sql.Context, n sql.Node) bool {
-			set, ok := n.(*plan.Set)
-			if !ok {
-				return true
-			}
-			for _, expr := range set.Exprs {
-				sql.Inspect(ctx, expr.(*expression.SetField).LeftChild, func(ctx *sql.Context, e sql.Expression) bool {
-					if _, ok := e.(*expression.GetField); ok {
-						hasSetField = true
-						return false
-					}
-					return true
-				})
-			}
-			return !hasSetField
-		})
-		return hasSetField, row
-	default:
-		return false, nil
-	}
 }
 
 func (t *triggerIter) Close(ctx *sql.Context) error {

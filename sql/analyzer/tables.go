@@ -26,6 +26,11 @@ import (
 func getTableName(ctx *sql.Context, node sql.Node) string {
 	var tableName string
 	transform.InspectWithOpaque(ctx, node, func(ctx *sql.Context, node sql.Node) bool {
+		// InspectWithOpaque is called on all children of a node even if an earlier child's call returns false.
+		// We only want the first table.
+		if tableName != "" {
+			return false
+		}
 		switch node := node.(type) {
 		case *plan.ResolvedTable:
 			tableName = node.Name()

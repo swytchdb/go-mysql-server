@@ -183,7 +183,9 @@ type fulltextFilterTableRowIter struct {
 	matchAgainst  *expression.MatchAgainst
 	parentIter    *sql.TableRowIter
 	docCountIter  *sql.TableRowIter
-	parser        fulltext.DefaultParser
+	// seen holds the keys of the rows that were returned: a row that has several words of the search is returned once
+	seen   map[string]struct{}
+	parser fulltext.DefaultParser
 }
 
 var _ sql.RowIter = (*fulltextFilterTableRowIter)(nil)
@@ -231,6 +233,19 @@ func (f *fulltextFilterTableRowIter) Next(ctx *sql.Context) (sql.Row, error) {
 				}
 				return nil, err
 			}
+
+			// A row that an earlier word of the search found was returned already
+			key, err := fulltext.HashRow(ctx, docRow[1:len(docRow)-1])
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := f.seen[key]; ok {
+				continue
+			}
+			if f.seen == nil {
+				f.seen = make(map[string]struct{})
+			}
+			f.seen[key] = struct{}{}
 
 			// Get the key so that we may get rows from the parent table
 			ranges := make(sql.MySQLRange, len(docRow)-2)

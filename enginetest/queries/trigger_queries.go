@@ -23,6 +23,397 @@ import (
 )
 
 var TriggerTests = []ScriptTest{
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "a trigger that writes a table its statement uses fails when the write runs",
+		SetUpScript: []string{
+			"create table a (x int primary key, y int)",
+			"create table b (x int primary key, y int)",
+			"create trigger a_bu before update on a for each row begin if new.y = 99 then update a set y = 0 where x = 1000; end if; end",
+			"insert into a values (1,1),(2,2)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:            "update a set y = 5 where x = 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:       "update a set y = 99 where x = 1",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:    "select * from a order by x",
+				Expected: []sql.Row{{1, 5}, {2, 2}},
+			},
+			{
+				Query:            "update a set y = 99 where x = 12345",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger b_ai after insert on b for each row update a set y = y + 1 where x = new.x",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger a_au after update on a for each row begin if new.y = 50 then insert into b values (new.x + 100, 0); end if; end",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into b values (1, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from a order by x",
+				Expected: []sql.Row{{1, 6}, {2, 2}},
+			},
+			{
+				Query:       "update a set y = 50 where x = 2",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:    "select * from a order by x",
+				Expected: []sql.Row{{1, 6}, {2, 2}},
+			},
+			{
+				Query:    "select * from b order by x",
+				Expected: []sql.Row{{1, 0}},
+			},
+		},
+	},
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "a trigger can't write a table that its statement reads",
+		SetUpScript: []string{
+			"create table f (x int primary key, n int)",
+			"create table g (x int primary key, n int)",
+			"create table h (x int primary key, n int)",
+			"insert into g values (1,0),(2,0)",
+			"create trigger f_ai after insert on f for each row update g set n = n + 1 where x = new.x",
+			"create trigger f_au after update on f for each row update g set n = n + 10 where x = new.x",
+			"create trigger f_ad after delete on f for each row delete from g where x = old.x + 100",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:       "insert into f select x, 0 from g",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:       "insert into f select * from (select x, 0 from g) t",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:            "insert into f select x, 0 from h",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into f values (1, 0), (2, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from g order by x",
+				Expected: []sql.Row{{1, 1}, {2, 1}},
+			},
+			{
+				Query:       "update f set n = (select max(n) from g) where x = 1",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:       "update f set n = 5 where x in (select x from g)",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:            "update f set n = 5 where x = 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "update f set n = 6 where exists (select 1 from h)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into h values (1, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "update f set n = 6 where x = 1 and exists (select 1 from h)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from g order by x",
+				Expected: []sql.Row{{1, 21}, {2, 1}},
+			},
+			{
+				Query:       "delete from f where x in (select x from g)",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:            "delete from f where x = 2",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 6}},
+			},
+			{
+				Query:            "update f set n = (select max(n) from g) where x = 999",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:       "update f join g on f.x = g.x set f.n = 7",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:            "update f join h on f.x = h.x set f.n = 7",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from g order by x",
+				Expected: []sql.Row{{1, 31}, {2, 1}},
+			},
+			{
+				Query:            "create table p (x int primary key)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create table q (x int primary key)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create table r (x int primary key, n int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into r values (1, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger q_ai after insert on q for each row update r set n = n + 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger p_ai after insert on p for each row insert into q select x + new.x from r",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:       "insert into p values (10)",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:    "select * from q order by x",
+				Expected: []sql.Row{},
+			},
+			{
+				Query:    "select * from r",
+				Expected: []sql.Row{{1, 0}},
+			},
+		},
+	},
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "the statements of a trigger see the fields of the new row as the statements before them set them",
+		SetUpScript: []string{
+			"create table h (x int primary key, a int, b int, c int)",
+			"create table hlog (x int, a int, b int)",
+			"create trigger h_bi before insert on h for each row begin if new.a > 0 then set new.a = new.a * 2; insert into hlog values (new.x, new.a, new.b); set new.b = new.a + 1; end if; set new.c = new.a + new.b; end",
+			"insert into h values (1, 5, 0, 0), (2, 0, 7, 0)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select * from h order by x",
+				Expected: []sql.Row{{1, 10, 11, 21}, {2, 0, 7, 7}},
+			},
+			{
+				Query:    "select * from hlog order by x",
+				Expected: []sql.Row{{1, 10, 0}},
+			},
+			{
+				Query:            "create table j (x int primary key, a int, b int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create table k (x int primary key, v int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger k_bu before update on k for each row set new.v = new.v * 10",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger j_bu1 before update on j for each row begin set new.a = new.a + 1; update k set v = new.a where x = new.x; end",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger j_bu2 before update on j for each row follows j_bu1 set new.b = new.a * 2",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into j values (1, 1, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into k values (1, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "update j set a = 5 where x = 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from j",
+				Expected: []sql.Row{{1, 6, 12}},
+			},
+			{
+				Query:    "select * from k",
+				Expected: []sql.Row{{1, 60}},
+			},
+		},
+	},
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "loops in a trigger read and set the fields of the new row",
+		SetUpScript: []string{
+			"create table i (x int primary key, n int)",
+			"create trigger i_bi before insert on i for each row begin declare k int default 0; while new.n < 10 do set new.n = new.n + 3; set k = k + 1; end while; end",
+			"insert into i values (1, 0), (2, 8), (3, 20)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select * from i order by x",
+				Expected: []sql.Row{{1, 12}, {2, 11}, {3, 20}},
+			},
+			{
+				Query:            "create table l (x int primary key, n int, m int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger l_bu before update on l for each row begin repeat set new.n = new.n + 1; until new.n >= old.n + 3 end repeat; case when new.n > 10 then set new.m = 1; else set new.m = 2; end case; end",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into l values (1, 0, 0), (2, 20, 0)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "update l set n = n",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "update l set n = n + 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from l order by x",
+				Expected: []sql.Row{{1, 6, 2}, {2, 26, 1}},
+			},
+			{
+				Query:            "create table m (x int primary key, n int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create table mlog (x int, n int)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "create trigger m_bi before insert on m for each row begin declare k int default 0; lp: loop set k = k + 1; set new.n = new.n + k; insert into mlog values (new.x, new.n); if k >= 3 then leave lp; end if; end loop; end",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "insert into m values (1, 0), (2, 100)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from m order by x",
+				Expected: []sql.Row{{1, 6}, {2, 106}},
+			},
+			{
+				Query:    "select * from mlog order by x, n",
+				Expected: []sql.Row{{1, 1}, {1, 3}, {1, 6}, {2, 101}, {2, 103}, {2, 106}},
+			},
+		},
+	},
+	{
+		// Every result here is the result of MySQL 8.0 for the same statements
+		Name: "the triggers of the table that an update or delete with a subquery writes fire",
+		SetUpScript: []string{
+			"create table f (x int primary key, n int, m int)",
+			"create table h (x int primary key, n int)",
+			"create table lg (id int primary key auto_increment, what varchar(20), x int, o int, n int)",
+			"insert into f values (1,1,0),(2,2,0),(3,3,0),(4,4,0)",
+			"insert into h values (1,10),(3,30)",
+			"create trigger f_bu before update on f for each row begin set new.m = old.n * 100 + new.n; end",
+			"create trigger f_au after update on f for each row insert into lg (what, x, o, n) values ('au', new.x, old.n, new.n)",
+			"create trigger f_bd before delete on f for each row insert into lg (what, x, o, n) values ('bd', old.x, old.n, null)",
+			"create trigger f_ad after delete on f for each row insert into lg (what, x, o, n) values ('ad', old.x, old.m, null)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:            "update f set n = n + 1 where x in (select x from h)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 2, 102}, {2, 2, 0}, {3, 4, 304}, {4, 4, 0}},
+			},
+			{
+				Query:    "select what, x, o, n from lg order by id",
+				Expected: []sql.Row{{"au", 1, 1, 2}, {"au", 3, 3, 4}},
+			},
+			{
+				Query:            "update f set n = n + 1 where x not in (select x from h)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 2, 102}, {2, 3, 203}, {3, 4, 304}, {4, 5, 405}},
+			},
+			{
+				Query:            "update f set n = n + 1 where exists (select 1 from h where h.x = f.x and h.n > 10)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 2, 102}, {2, 3, 203}, {3, 5, 405}, {4, 5, 405}},
+			},
+			{
+				Query:            "update f set n = (select n from h where h.x = f.x) where x = 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 10, 210}, {2, 3, 203}, {3, 5, 405}, {4, 5, 405}},
+			},
+			{
+				Query:            "update f join h on f.x = h.x set f.n = h.n + 1",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 11, 1011}, {2, 3, 203}, {3, 31, 531}, {4, 5, 405}},
+			},
+			{
+				Query:            "update f, h set f.n = 0 where f.x = h.x and h.n > 20",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 11, 1011}, {2, 3, 203}, {3, 0, 3100}, {4, 5, 405}},
+			},
+			{
+				Query:            "delete from f where x in (select x from h where n > 20)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:            "delete from f where x not in (select x from h)",
+				SkipResultsCheck: true,
+			},
+			{
+				Query:    "select * from f order by x",
+				Expected: []sql.Row{{1, 11, 1011}},
+			},
+			{
+				Query:    "select what, x, o, n from lg order by id",
+				Expected: []sql.Row{{"au", 1, 1, 2}, {"au", 3, 3, 4}, {"au", 2, 2, 3}, {"au", 4, 4, 5}, {"au", 3, 4, 5}, {"au", 1, 2, 10}, {"au", 1, 10, 11}, {"au", 3, 5, 31}, {"au", 3, 31, 0}, {"bd", 3, 0, nil}, {"ad", 3, 3100, nil}, {"bd", 2, 3, nil}, {"ad", 2, 203, nil}, {"bd", 4, 5, nil}, {"ad", 4, 405, nil}},
+			},
+		},
+	},
 	// INSERT triggers
 	{
 		// https://github.com/dolthub/dolt/issues/12988
@@ -5497,6 +5888,7 @@ var TriggerErrorTests = []ScriptTest{
 		SetUpScript: []string{
 			"create table a (x int primary key)",
 			"create trigger a1 before delete on a for each row delete from a",
+			"insert into a values (1)",
 		},
 		Query:       "delete from a",
 		ExpectedErr: sql.ErrTriggerTableInUse,
@@ -5506,6 +5898,7 @@ var TriggerErrorTests = []ScriptTest{
 		SetUpScript: []string{
 			"create table a (x int primary key)",
 			"create trigger a1 before update on a for each row update a set x = 1",
+			"insert into a values (1)",
 		},
 		Query:       "update a set x = 2",
 		ExpectedErr: sql.ErrTriggerTableInUse,
@@ -5533,6 +5926,73 @@ var TriggerErrorTests = []ScriptTest{
 		},
 		Query:       "insert into a values (1), (2), (3)",
 		ExpectedErr: sql.ErrTriggerTableInUse,
+	},
+	{
+		// As in MySQL, a write to a table the invoking statement uses is an error when it runs, not when the trigger loads
+		Name: "circular dependency in a branch is an error only when the branch runs",
+		SetUpScript: []string{
+			"create table users (username varchar(20) primary key, banned int not null default 0, marker int, videos int not null default 0, logins int not null default 0)",
+			"create table videos (url varchar(20) primary key, uploaded_by varchar(20), title varchar(20), banned_uploader int not null default 0, marker int, privacy int not null default 0, featured_uid int, is_featured int not null default 0)",
+			"create trigger users_bu before update on users for each row begin if old.marker is not null and new.logins <> old.logins then set new.marker = 1; end if; end",
+			"create trigger users_au after update on users for each row begin if old.banned != new.banned then update videos set banned_uploader = new.banned > 0 where uploaded_by = new.username; end if; end",
+			"create trigger videos_bu before update on videos for each row begin if old.marker is not null and new.title <> old.title then set new.marker = 1; update users set marker = 1 where username = new.uploaded_by and marker is null; end if; end",
+			"create trigger videos_bu_featured before update on videos for each row set new.is_featured = (new.featured_uid is not null)",
+			"create trigger videos_au after update on videos for each row begin if old.privacy = 0 and new.privacy = 1 then update users set videos = videos - 1 where username = new.uploaded_by; end if; end",
+			"create trigger videos_ai after insert on videos for each row update users set videos = videos + 1 where username = new.uploaded_by",
+			"insert into users (username, marker) values ('a', 2), ('b', null)",
+			"insert into videos (url, uploaded_by, title, marker) values ('v1', 'a', 't1', 2), ('v2', 'b', 't2', 2)",
+		},
+		Assertions: []ScriptTestAssertion{
+			{
+				Query:    "select username, videos from users order by 1",
+				Expected: []sql.Row{{"a", 1}, {"b", 1}},
+			},
+			{
+				// users_au and videos_bu each hold a write to the other table, in branches this statement doesn't take
+				Query:    "update users set logins = logins + 1 where username = 'a'",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 1, Info: plan.UpdateInfo{Matched: 1, Updated: 1}}}},
+			},
+			{
+				Query:    "select username, marker, logins from users order by 1",
+				Expected: []sql.Row{{"a", 1, 1}, {"b", nil, 0}},
+			},
+			{
+				// users_au writes to videos, whose triggers leave users alone for this change
+				Query:    "update users set banned = 1 where username = 'a'",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 1, Info: plan.UpdateInfo{Matched: 1, Updated: 1}}}},
+			},
+			{
+				Query:    "select url, banned_uploader, is_featured from videos order by 1",
+				Expected: []sql.Row{{"v1", 1, 0}, {"v2", 0, 0}},
+			},
+			{
+				// videos_bu writes to users, whose triggers leave videos alone for this change
+				Query:    "update videos set title = 'new', featured_uid = 7 where url = 'v2'",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 1, Info: plan.UpdateInfo{Matched: 1, Updated: 1}}}},
+			},
+			{
+				Query:    "select url, title, marker, is_featured from videos order by 1",
+				Expected: []sql.Row{{"v1", "t1", 2, 0}, {"v2", "new", 1, 1}},
+			},
+			{
+				Query:    "select username, marker from users order by 1",
+				Expected: []sql.Row{{"a", 1}, {"b", 1}},
+			},
+			{
+				// videos_au writes to users while users_au is writing to videos for the statement on users
+				Query:    "update users set banned = 0 where username = 'a'",
+				Expected: []sql.Row{{types.OkResult{RowsAffected: 1, Info: plan.UpdateInfo{Matched: 1, Updated: 1}}}},
+			},
+			{
+				// users_au writes to videos, where videos_bu takes the branch that writes to users
+				Query:       "update videos join users on uploaded_by = username set title = 'x', banned = 1 where url = 'v1'",
+				ExpectedErr: sql.ErrTriggerTableInUse,
+			},
+			{
+				Query:    "select title from videos where url = 'v1'",
+				Expected: []sql.Row{{"t1"}},
+			},
+		},
 	},
 	{
 		Name: "reference to old on insert",

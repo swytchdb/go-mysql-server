@@ -457,6 +457,9 @@ func (b *BaseBuilder) buildSet(ctx *sql.Context, n *plan.Set, row sql.Row) (sql.
 			// attaching row 1 so an enclosing DML statement does not rewrite it.
 			return nil, sql.UnwrapError(withRowNumber(err, 1))
 		}
+		if tr := currentTriggerRow(ctx); tr != nil {
+			tr.row = newRow
+		}
 		copy(resultRow, row)
 		resultRow = row.Append(newRow)
 		return sql.RowsToRowIter(resultRow), nil

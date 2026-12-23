@@ -2101,6 +2101,10 @@ func (c *indexCoster) buildLeaf(ctx *sql.Context, id indexScanId, e sql.Expressi
 	}
 	if op == sql.IndexScanOpFulltextEq {
 		e := e.(*expression.MatchAgainst)
+		// A search that the lookup of the index doesn't answer is evaluated on every row
+		if !e.UsesIndexLookup(ctx) {
+			return nil, false
+		}
 		gf := e.Columns[0].(*expression.GetField)
 		return &iScanLeaf{id: id, op: op, name: gf.Name(), typ: gf.Type(ctx), underlying: c.underlyingName, fulltextIndex: e.GetIndex().ID()}, true
 	}
